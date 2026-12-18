@@ -26,9 +26,9 @@ import { aircraftIcon, altitudeColor, formatAltitude, formatSpeed } from "@/lib/
 import { DEFAULT_BOUNDS, OFFLINE_STYLE, WORKER_URL, mapStyle } from "@/lib/config";
 import { addVertex, canFinish, draftPreview, startDraft, undoVertex, type Draft } from "@/lib/draft";
 import { offlineStyle } from "@/lib/offline-style";
-import { loadOperator, saveOperator } from "@/lib/operator";
 import { useCollab } from "@/lib/useCollab";
 import { useTracks } from "@/lib/useTracks";
+import { useAuth } from "./AuthProvider";
 import { Sidebar, type Mode } from "./Sidebar";
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -138,7 +138,9 @@ function trackPopupHtml(t: Track): string {
 export default function OperationalMap({ room }: { room: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
-  const [operator, setOperator] = useState<Operator>(() => loadOperator());
+  const auth = useAuth();
+  // Rendered only inside <RequireOperator>, so there is always a signed-in operator.
+  const operator: Operator = auth.operator!;
   // Bumped on every style load so the effects below re-populate fresh sources.
   const [styleVersion, setStyleVersion] = useState(0);
   const [basemap, setBasemap] = useState<"online" | "offline">(mapStyle() === OFFLINE_STYLE ? "offline" : "online");
@@ -147,8 +149,8 @@ export default function OperationalMap({ room }: { room: string }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showAircraft, setShowAircraft] = useState(true);
 
-  const collab = useCollab(room, operator);
-  const feed = useTracks();
+  const collab = useCollab(room, operator, auth);
+  const feed = useTracks(auth.getAccessToken);
 
   // A selection disappears if someone else deletes the annotation.
   const activeSelection = selectedId && collab.annotations.some((a) => a.id === selectedId) ? selectedId : null;
@@ -158,14 +160,6 @@ export default function OperationalMap({ room }: { room: string }) {
   useLayoutEffect(() => {
     live.current = { ...live.current, mode, draft, collab, operator, feed };
   });
-
-  const renameOperator = useCallback((name: string) => {
-    setOperator((op) => {
-      const next = { ...op, name: name.slice(0, 32) || op.name };
-      saveOperator(next);
-      return next;
-    });
-  }, []);
 
   const commitDraft = useCallback((d: Draft | null) => {
     const { collab, operator } = live.current;
@@ -396,7 +390,8 @@ export default function OperationalMap({ room }: { room: string }) {
       <Sidebar
         room={room}
         operator={operator}
-        onRename={renameOperator}
+        username={auth.username}
+        onSignOut={() => void auth.signOut()}
         collab={collab}
         feed={feed}
         basemap={basemap}

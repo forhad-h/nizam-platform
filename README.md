@@ -29,7 +29,7 @@ This is the modern evolution of military C2 systems (DCGS, AEGIS, NCDS) — and 
 
 ## 🚦 Repository Status
 
-The first vertical slice is built: a **shared operational map** where several operators see each other's cursors and draw points, lines and areas together in real time (Yjs + Hocuspocus, persisted to Postgres/PostGIS), with a **live aircraft layer** from OpenSky polled server-side. The numbered build plan is in [design/build-roadmap.md](design/build-roadmap.md).
+The first vertical slice is built: a **shared operational map** where several operators see each other's cursors and draw points, lines and areas together in real time (Yjs + Hocuspocus, persisted to Postgres/PostGIS), with a **live aircraft layer** from OpenSky polled server-side. Operators **sign in with Keycloak** (OIDC); the collaboration server and the API accept only signed access tokens, and presence shows each operator's real name. The numbered build plan is in [design/build-roadmap.md](design/build-roadmap.md).
 
 Nizam currently reads public feeds directly, behind a small `TrackSource` adapter, so it runs on its own; the [al-Idrisi](https://github.com/forhad-h/idrisi-platform) pipeline replaces those adapters once it's running.
 
@@ -40,11 +40,30 @@ You need Node.js 22.12+, pnpm 10 (`corepack enable`), and Docker.
 ```bash
 pnpm install
 cp .env.example .env    # optional: defaults work out of the box
-pnpm db:up              # Postgres 16 + PostGIS on localhost:5432
+pnpm services:up        # Postgres 16 + PostGIS on :5432, Keycloak on :8080 (about 30 s the first time)
 pnpm dev                # web :3000, collab :1234, api :4000
 ```
 
-Open http://localhost:3000 in two browser windows (each tab is its own operator, with a random callsign you can rename). Move the mouse to see each other's cursors; draw with **Point** (P), **Line** (L) or **Area** (G), finish lines and areas with a double-click or Enter, press Esc to stop drawing. Click an annotation to label or delete it. Use `/?room=<name>` for a separate map.
+Open http://localhost:3000 and sign in as one of the demo operators below. To try collaboration, sign in as a second operator in a private window or another browser (tabs in the same window share the Keycloak session, so they are the same operator). Move the mouse to see each other's cursors; draw with **Point** (P), **Line** (L) or **Area** (G), finish lines and areas with a double-click or Enter, press Esc to stop drawing. Click an annotation to label or delete it. Use `/?room=<name>` for a separate map.
+
+**Demo operators** (local development only; password `nizam-demo` for all):
+
+| Username | Name | Realm roles |
+|---|---|---|
+| `amira` | Amira Haddad | operator, supervisor |
+| `bilal` | Bilal Qureshi | operator |
+| `chen` | Chen Wei | operator |
+| `dana` | Dana Okafor | operator |
+
+They live in the Keycloak realm `nizam`, defined in [`infra/keycloak/nizam-realm.json`](infra/keycloak/nizam-realm.json) and imported when the container is created. After editing that file, run `docker compose up -d --force-recreate keycloak`. The Keycloak admin console is at http://localhost:8080/admin (`admin` / `admin`).
+
+**How sign-in works.** The web app uses the authorization code flow with PKCE (public client `nizam-web`). Access tokens last 5 minutes and are renewed in the background with the refresh token; the Keycloak session ends after 30 minutes idle or 10 hours. Every token carries the audiences `nizam-collab` and `nizam-api`, and each service checks the signature (against Keycloak's published keys), issuer, audience and expiry:
+
+- **Collaboration server:** checks the token when a map is opened (Hocuspocus `onAuthenticate`). Renewed tokens are sent on the open socket, and the server also asks for one 30 seconds before expiry; if the token runs out without a renewal, it closes the map with "Session expired". Presence carries the identity from the token (id, name and a colour derived from the account id), whatever the browser claims.
+- **API:** every `/api/*` route needs `Authorization: Bearer <token>` and answers 401 otherwise (`/health` stays open). The browser reads the track stream with `fetch`, so the token never appears in a URL; the stream ends when the token expires and the browser reconnects with a fresh one.
+- **Web app:** when the Keycloak session can no longer be renewed, the map is replaced by "Your session has ended" and a sign-in button.
+
+What each operator may see and do (rooms, roles, clearance) arrives with Cerbos in Plan 05; for now every signed-in operator has the same access.
 
 | Setting | Default | Notes |
 |---|---|---|
@@ -52,6 +71,8 @@ Open http://localhost:3000 in two browser windows (each tab is its own operator,
 | `TRACK_BBOX` | `22,119,26,122` | `minLat,minLon,maxLat,maxLon` (Taiwan Strait). Under 25 sq deg costs one OpenSky credit per poll |
 | `TRACK_POLL_INTERVAL_MS` | 120 s anonymous, 30 s with an account | Anonymous OpenSky allows about 400 requests a day; set `OPENSKY_CLIENT_ID` / `OPENSKY_CLIENT_SECRET` for more |
 | `NEXT_PUBLIC_MAP_STYLE` | OpenFreeMap "liberty" | Any MapLibre style URL, or `offline` for the bundled basemap (it's also the automatic fallback). Set in `apps/web/.env.local` |
+| `OIDC_ISSUER` | `http://localhost:8080/realms/nizam` | Keycloak realm whose tokens the collab server and the API accept |
+| `NEXT_PUBLIC_OIDC_ISSUER`, `NEXT_PUBLIC_OIDC_CLIENT_ID` | same realm on the page's host, `nizam-web` | Where the web app signs operators in. Set in `apps/web/.env.local` |
 
 Other commands:
 
@@ -59,7 +80,7 @@ Other commands:
 pnpm lint && pnpm typecheck      # static checks
 pnpm test                        # unit tests; Postgres integration tests run when DATABASE_URL is set
 pnpm build                       # production build of the web app
-pnpm --filter @nizam/e2e install-browser && pnpm test:e2e   # two-operator browser test (needs db up + pnpm build)
+pnpm --filter @nizam/e2e install-browser && pnpm test:e2e   # browser test: operators sign in and share a map (needs services:up + pnpm build)
 ```
 
 | Path | What it is |
@@ -70,6 +91,8 @@ pnpm --filter @nizam/e2e install-browser && pnpm test:e2e   # two-operator brows
 | `packages/core` | Shared domain model: annotations, presence, tracks, geometry |
 | `packages/feeds` | `TrackSource` adapters (OpenSky, synthetic) and the poller |
 | `packages/db` | SQL migrations and the collaboration document store |
+| `packages/auth` | Access-token verification (Keycloak/OIDC) shared by collab and the API, plus a test token issuer |
+| `infra/keycloak` | The demo realm: client, roles and operators |
 | `e2e` | Playwright browser tests |
 
 ---

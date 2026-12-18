@@ -15,6 +15,15 @@ export function apiUrl(): string {
   return process.env.NEXT_PUBLIC_API_URL || `http://${host()}:4000`;
 }
 
+/** Keycloak realm that signs operators in (docker compose runs it on :8080). */
+export function oidcIssuer(): string {
+  return process.env.NEXT_PUBLIC_OIDC_ISSUER || `http://${host()}:8080/realms/nizam`;
+}
+
+export function oidcClientId(): string {
+  return process.env.NEXT_PUBLIC_OIDC_CLIENT_ID || "nizam-web";
+}
+
 /**
  * Basemap style: a MapLibre style URL, or "offline" for the built-in style
  * that needs no network (air-gapped use). OpenFreeMap is free and keyless.

@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",
+    "@nizam/auth": "workspace:*",
     "@nizam/core": "workspace:*",
     "@nizam/feeds": "workspace:*",
     "fastify": "^5.12.10"

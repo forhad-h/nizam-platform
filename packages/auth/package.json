@@ -1,0 +1,17 @@
+{
+  "name": "@nizam/auth",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Operator identity: verifies Keycloak (OIDC) access tokens for the collab server and the API.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "jose": "^6.3.1"
+  }
+}

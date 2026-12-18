@@ -66,9 +66,18 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Real Keycloak with the demo realm, the same container as local dev.
+      # Started in the background while the app builds; --wait blocks until it's healthy.
+      - name: Start Keycloak
+        run: docker compose up -d keycloak
       - run: pnpm build
       - run: pnpm --filter @nizam/e2e install-browser
+      - name: Wait for Keycloak
+        run: docker compose up -d --wait keycloak
       - run: pnpm test:e2e
+      - name: Keycloak logs
+        if: failure()
+        run: docker compose logs keycloak
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

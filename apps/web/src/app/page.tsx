@@ -1,3 +1,4 @@
+import { RequireOperator } from "@/components/AuthProvider";
 import { MapLoader } from "@/components/MapLoader";
 
 /** Rooms let separate teams work on separate maps: /?room=sentinel */
@@ -9,5 +10,9 @@ function roomFrom(value: string | string[] | undefined): string {
 
 export default async function Home({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { room } = await searchParams;
-  return <MapLoader room={roomFrom(room)} />;
+  return (
+    <RequireOperator>
+      <MapLoader room={roomFrom(room)} />
+    </RequireOperator>
+  );
 }

@@ -15,19 +15,6 @@ export const OPERATOR_COLORS = [
   "#9a6324",
 ] as const;
 
-const CALLSIGNS = [
-  "Falcon",
-  "Kestrel",
-  "Osprey",
-  "Raven",
-  "Harrier",
-  "Condor",
-  "Merlin",
-  "Sparrow",
-  "Heron",
-  "Shrike",
-] as const;
-
 /** Stable 32-bit FNV-1a hash, used to derive colors from ids. */
 export function hashString(value: string): number {
   let h = 0x811c9dc5;
@@ -42,19 +29,21 @@ export function colorForId(id: string): string {
   return OPERATOR_COLORS[hashString(id) % OPERATOR_COLORS.length]!;
 }
 
-/** A throwaway operator callsign until real identity (Keycloak) lands. */
-export function randomCallsign(random: () => number = Math.random): string {
-  const name = CALLSIGNS[Math.floor(random() * CALLSIGNS.length)]!;
-  const num = Math.floor(random() * 90) + 10;
-  return `${name}-${num}`;
-}
-
 export const operatorSchema = z.object({
   id: z.string().min(1).max(64),
   name: z.string().min(1).max(64),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
 });
 export type Operator = z.infer<typeof operatorSchema>;
+
+/**
+ * The presence identity for a signed-in operator: the account id (OIDC `sub`),
+ * their display name, and a colour derived from the id so it stays the same
+ * across sessions and on every operator's screen.
+ */
+export function operatorFor(user: { sub: string; name: string }): Operator {
+  return { id: user.sub.slice(0, 64), name: user.name.slice(0, 64) || "Operator", color: colorForId(user.sub) };
+}
 
 /** What each client publishes through Yjs awareness. */
 export const presenceSchema = z.object({

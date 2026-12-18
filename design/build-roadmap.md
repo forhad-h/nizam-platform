@@ -39,8 +39,8 @@ MapLibre map; operators draw points, lines and areas that sync live through Yjs;
 **✅ 02. Live air picture**
 `TrackSource` interface with an OpenSky adapter (anonymous or OAuth2 client credentials) and a synthetic source for offline work and tests. A server-side poller with exponential backoff and rate-limit handling feeds REST (`/api/tracks`) and SSE (`/api/tracks/stream`). Aircraft render as heading-rotated icons coloured by altitude, with a detail popup.
 
-**⬜ 03. Identity**
-Keycloak (OIDC) in Docker Compose; sign-in on the web app; signed tokens checked by Hocuspocus `onAuthenticate` and by the API; real operator names and stable colours in presence. Session expiry and token refresh on the collab socket.
+**✅ 03. Identity**
+Keycloak (OIDC) in Docker Compose with a demo realm and operators (`infra/keycloak`); sign-in on the web app (authorization code + PKCE, `oidc-client-ts`); `packages/auth` verifies access tokens (signature from the realm's JWKS, issuer, per-service audience, expiry) for Hocuspocus `onAuthenticate` and for every API route, including the SSE stream (read with `fetch` so the token stays out of URLs). Presence is stamped server-side from the token: real names and stable colours derived from the account id. Short-lived tokens are renewed in the background and sent on the open collab socket (`onTokenSync`); the server asks for one before expiry and closes the map if none arrives; the SSE stream ends at expiry and reconnects. CI runs the browser test against a real Keycloak container; unit and integration tests use a local test issuer.
 
 **⬜ 04. Voice and video (optional)**
 WebRTC rooms per map using an open-source SFU (LiveKit), signalled through the API. Deferred until after Phase 2 unless needed for a demo.

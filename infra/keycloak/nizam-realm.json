@@ -1,0 +1,179 @@
+{
+  "realm": "nizam",
+  "displayName": "Nizam",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "rememberMe": false,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "roles": {
+    "realm": [
+      {
+        "name": "operator",
+        "description": "Watches the shared picture and draws on maps"
+      },
+      {
+        "name": "supervisor",
+        "description": "Leads a watch; gains extra rights with authorization (Plan 05)"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "nizam-web",
+      "name": "Nizam web dashboard",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "rootUrl": "http://localhost:3000",
+      "baseUrl": "/",
+      "redirectUris": [
+        "http://localhost:3000/*",
+        "http://127.0.0.1:3000/*"
+      ],
+      "webOrigins": [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3000/*##http://127.0.0.1:3000/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience nizam-collab",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "nizam-collab",
+            "access.token.introspection": "true",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "lightweight.claim": "false"
+          }
+        },
+        {
+          "name": "audience nizam-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "nizam-api",
+            "access.token.introspection": "true",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "lightweight.claim": "false"
+          }
+        }
+      ],
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "basic",
+        "profile",
+        "email",
+        "roles"
+      ],
+      "optionalClientScopes": [
+        "offline_access"
+      ]
+    }
+  ],
+  "users": [
+    {
+      "id": "6f0c1a52-8a1e-4c3b-9b1e-0a3e5d2f7a01",
+      "username": "amira",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Amira",
+      "lastName": "Haddad",
+      "email": "amira@nizam.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "nizam-demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-nizam",
+        "operator",
+        "supervisor"
+      ],
+      "requiredActions": []
+    },
+    {
+      "id": "6f0c1a52-8a1e-4c3b-9b1e-0a3e5d2f7a02",
+      "username": "bilal",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Bilal",
+      "lastName": "Qureshi",
+      "email": "bilal@nizam.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "nizam-demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-nizam",
+        "operator"
+      ],
+      "requiredActions": []
+    },
+    {
+      "id": "6f0c1a52-8a1e-4c3b-9b1e-0a3e5d2f7a03",
+      "username": "chen",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Chen",
+      "lastName": "Wei",
+      "email": "chen@nizam.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "nizam-demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-nizam",
+        "operator"
+      ],
+      "requiredActions": []
+    },
+    {
+      "id": "6f0c1a52-8a1e-4c3b-9b1e-0a3e5d2f7a04",
+      "username": "dana",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dana",
+      "lastName": "Okafor",
+      "email": "dana@nizam.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "nizam-demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-nizam",
+        "operator"
+      ],
+      "requiredActions": []
+    }
+  ]
+}

@@ -1,0 +1,98 @@
+# Nizam al-Mulk: build roadmap
+
+This turns the six phases in the [README](../README.md#9-implementation-roadmap-16-week-mvp-after-al-idrisi-ibn-majid-and-ibn-al-haytham) into numbered plans. Each plan is one pull request that leaves `main` working. The order puts a usable vertical slice first (a shared live map), then grows it outward: identity and access, a richer air/sea picture, fusion, planning, resilience, and finally production hardening.
+
+Status key: ✅ done · 🚧 in progress · ⬜ not started
+
+## Guiding decisions
+
+**Build standalone first.** The README assumes al-Idrisi (ingestion), Ibn Majid (edge) and Ibn al-Haytham (telemetry) are already running. They aren't yet: idrisi-platform is only being scaffolded. So Nizam reads public feeds directly, behind one small interface (`TrackSource` in `packages/feeds`). When al-Idrisi publishes tracks, an `IdrisiSource` replaces the direct adapters (Plan 07) without touching the poller, the API or the UI.
+
+**One server polls, many browsers watch.** Upstream feeds have strict quotas (anonymous OpenSky is about 400 requests a day). The API polls once on a schedule, honours rate limits, and fans the latest picture out to every operator over Server-Sent Events.
+
+**The Yjs document is the source of truth for collaborative state.** Hocuspocus persists each map document to Postgres and, in the same transaction, rewrites a PostGIS projection (`map_annotations`) so the backend can query shapes with SQL (geofencing, reports) without parsing CRDT bytes.
+
+### Where this deviates from the README, and why
+
+| README says | We do | Why |
+|---|---|---|
+| Cerbos in the pitch and Phase 2, OPA in the security table and architecture | **Cerbos** for application authorization | Cerbos is built for app-level ABAC on resources (a track, a COA, a map) with derived roles and field-level output, which is exactly Phase 2. OPA stays an option for infrastructure policy (Kubernetes admission) in Plan 18, not for the app. |
+| Mapbox GL JS | **MapLibre GL JS** | Same API family, open source, no access token, works with self-hosted tiles. That matters for air-gapped deployments. Cesium still arrives for 3D in Plan 17. |
+| Next.js 14 | **Next.js 16** (App Router, React 19) | Current stable; 14 is past its support window. |
+| tRPC and GraphQL | **Typed REST + SSE now**, shared zod schemas in `@nizam/core` | The slice needs two endpoints and a stream. We revisit tRPC when the domain services grow (Plan 11); GraphQL is dropped unless a client needs it. |
+| Kafka + Flink from the start | **In-process poller now**, NATS JetStream or Kafka in Plan 07 | No point running a broker for one feed. The broker arrives with the al-Idrisi integration, where it carries real volume. |
+| Redis for presence | **Yjs awareness** through Hocuspocus | Presence already rides the collaboration socket. Redis comes in when the collab server scales horizontally (Plan 18). |
+| TimescaleDB in the base schema | **Plain PostGIS now**, TimescaleDB in Plan 06 | Nothing stores time series until track history lands. |
+| shadcn/ui + Tailwind | **Plain CSS** for the slice | Keeps the first PR small; the design system lands with role-based UI composition (Plan 05). |
+| `tracks` table declares `classification` twice | Fixed when the table is created (Plan 06) | The second column becomes `security_label`; `classification` stays the track's identity class (e.g. "fighter"). |
+
+## Plans
+
+### Phase 1: Collaboration foundation
+
+**✅ 00. Monorepo scaffold**
+pnpm workspaces, TypeScript strict everywhere, ESLint, Vitest, GitHub Actions CI (lint, typecheck, unit and Postgres integration tests, production build, browser test). Docker Compose for Postgres + PostGIS. Layout: `apps/web` (Next.js), `apps/collab` (Hocuspocus), `apps/api` (Fastify), `packages/core` (domain model), `packages/feeds` (sensor adapters), `packages/db` (migrations, stores), `e2e` (Playwright).
+
+**✅ 01. Shared operational map**
+MapLibre map; operators draw points, lines and areas that sync live through Yjs; live cursors and "who's online" through Yjs awareness; labels and deletion; one map per room (`/?room=name`). Hocuspocus persists documents to Postgres with a PostGIS projection of every annotation. An offline basemap (Natural Earth, bundled) is used when the online style can't be reached.
+
+**✅ 02. Live air picture**
+`TrackSource` interface with an OpenSky adapter (anonymous or OAuth2 client credentials) and a synthetic source for offline work and tests. A server-side poller with exponential backoff and rate-limit handling feeds REST (`/api/tracks`) and SSE (`/api/tracks/stream`). Aircraft render as heading-rotated icons coloured by altitude, with a detail popup.
+
+**⬜ 03. Identity**
+Keycloak (OIDC) in Docker Compose; sign-in on the web app; signed tokens checked by Hocuspocus `onAuthenticate` and by the API; real operator names and stable colours in presence. Session expiry and token refresh on the collab socket.
+
+**⬜ 04. Voice and video (optional)**
+WebRTC rooms per map using an open-source SFU (LiveKit), signalled through the API. Deferred until after Phase 2 unless needed for a demo.
+
+### Phase 2: Role-based views
+
+**⬜ 05. Authorization with Cerbos**
+Cerbos PDP in Compose. Policies for operator roles, clearance, region and need-to-know. Room access (read, draw, admin) checked on connect; API responses filtered by policy. Dynamic UI composition per role; introduce shadcn/ui + Tailwind here.
+
+**⬜ 06. Classification and the track store**
+Security labels (UNCLASS, FOUO, CONFIDENTIAL, SECRET) on annotations and tracks; field-level redaction; Bell-LaPadula "no read up" and aggregate classification (the highest label touched). PostGIS `tracks` and TimescaleDB `track_observations` tables from the README schema (with the duplicate column fixed), track history trails, and two more feeds behind `TrackSource`: AIS (AISStream) and USGS earthquakes.
+
+**⬜ 07. al-Idrisi integration and event backbone**
+An `IdrisiSource` that consumes al-Idrisi's normalized track stream (NATS JetStream or Kafka, matching what idrisi-platform chooses). Direct adapters stay as a fallback for standalone mode. Coalition multi-tenancy: per-tenant data isolation with Postgres row-level security.
+
+### Phase 3: Track correlation and fusion
+
+**⬜ 08. Geofences and alerts**
+Geofences are drawn as annotations with a "geofence" role; the server evaluates live tracks against them in PostGIS and pushes alerts (severity-based fan-out) to the operators who can see them.
+
+**⬜ 09. Track fusion service**
+Python (FastAPI) service doing probabilistic data association across sources, with per-source confidence scoring. Emits fused tracks in the same `Track` shape.
+
+**⬜ 10. Anomaly detection and entity graph**
+Sudden course changes, dark ships, comms blackouts. Neo4j (or Memgraph) for entity relationships, with a graph view in the dashboard.
+
+### Phase 4: Mission planning
+
+**⬜ 11. Courses of Action**
+Collaborative COA documents (Yjs) linked to map overlays; status workflow (draft, under review, approved) with strong-consistency approvals recorded outside the CRDT. Timeline view (Gantt + map scrub).
+
+**⬜ 12. Analysis and briefing**
+Side-by-side COA scoring, Monte Carlo wargaming, LLM-generated situation reports from the current picture, decision briefing PDF export.
+
+### Phase 5: Air-gap and resilience
+
+**⬜ 13. Offline-first client**
+y-indexeddb for local document storage; queued edits sync on reconnect; offline tile packages (PMTiles) alongside the bundled basemap.
+
+**⬜ 14. Air-gap transfer**
+Sneakernet sync: export and import signed bundles of Yjs updates and track history for one-way transfer (USB, data diode).
+
+**⬜ 15. Audit log**
+Hash-chained, append-only audit log of every security-relevant action, with verification tooling.
+
+### Phase 6: After-action and production
+
+**⬜ 16. Replay and after-action review**
+Full operational timeline scrub (map state + tracks + chat), collaborative AAR documents, AI-drafted AAR from operational data.
+
+**⬜ 17. 3D and GPU layers**
+Cesium 3D view and deck.gl layers (heatmaps, hexbins, paths) for dense pictures.
+
+**⬜ 18. Production readiness**
+OpenTelemetry tracing, metrics and logs (Grafana, Tempo, Loki); k6 load tests (1,000 concurrent operators); Helm charts, ArgoCD, multi-region active-active with Redis-backed Hocuspocus scaling; chaos drills; WCAG 2.1 AA audit; i18n including RTL; ADRs.

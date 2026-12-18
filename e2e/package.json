@@ -1,0 +1,15 @@
+{
+  "name": "@nizam/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser tests: two operators sharing one map, against the real stack.",
+  "scripts": {
+    "test": "playwright test",
+    "install-browser": "playwright install --with-deps chromium",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  }
+}

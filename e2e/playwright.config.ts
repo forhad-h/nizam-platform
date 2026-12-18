@@ -1,0 +1,58 @@
+import { defineConfig, devices } from "@playwright/test";
+
+/**
+ * Starts collab, api (synthetic aircraft) and the production web build, then
+ * drives two browser contexts as two operators. Needs Postgres running
+ * (`pnpm db:up`) and the web app built (`pnpm build`).
+ *
+ * PLAYWRIGHT_CHROMIUM_PATH lets you point at a locally installed Chromium.
+ */
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined;
+const reuse = !process.env.CI;
+
+export default defineConfig({
+  testDir: "tests",
+  timeout: 60_000,
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  use: {
+    baseURL: "http://localhost:3000",
+    viewport: { width: 1280, height: 800 },
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
+  },
+  projects: [
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        launchOptions: {
+          executablePath,
+          // WebGL through SwiftShader so MapLibre renders in headless runs.
+          args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
+        },
+      },
+    },
+  ],
+  webServer: [
+    {
+      command: "pnpm --filter @nizam/collab start",
+      url: "http://localhost:1234/health",
+      reuseExistingServer: reuse,
+      cwd: "..",
+    },
+    {
+      command: "pnpm --filter @nizam/api start",
+      url: "http://localhost:4000/health",
+      reuseExistingServer: reuse,
+      cwd: "..",
+      env: { TRACK_SOURCE: "synthetic" },
+    },
+    {
+      command: "pnpm --filter @nizam/web start",
+      url: "http://localhost:3000",
+      reuseExistingServer: reuse,
+      cwd: "..",
+    },
+  ],
+});

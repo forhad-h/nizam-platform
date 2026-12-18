@@ -1,0 +1,17 @@
+{
+  "name": "@nizam/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared domain model: annotations (Yjs), presence, tracks and geometry helpers.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "yjs": "^13.6.33",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,21 @@
+# Local development dependencies. The app processes themselves run on the
+# host with `pnpm dev` (see README "Running locally").
+services:
+  db:
+    image: postgis/postgis:16-3.5
+    environment:
+      POSTGRES_USER: nizam
+      POSTGRES_PASSWORD: nizam
+      POSTGRES_DB: nizam
+    ports:
+      - "5432:5432"
+    volumes:
+      - nizam-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nizam -d nizam"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  nizam-db:

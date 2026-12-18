@@ -1,0 +1,21 @@
+{
+  "name": "@nizam/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Postgres + PostGIS access: migrations and the collaboration document store.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "migrate": "tsx src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@nizam/core": "workspace:*",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.15.0"
+  }
+}

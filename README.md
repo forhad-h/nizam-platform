@@ -5,7 +5,7 @@
 **Web-native. Real-time collaborative. Air-gap capable.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Status: In Design](https://img.shields.io/badge/Status-In%20Design-blueviolet)](#-repository-status)
+[![Status: Vertical slice](https://img.shields.io/badge/Status-Vertical%20slice-blueviolet)](#-repository-status)
 [![Stack: Next.js · Yjs · Cesium · Cerbos](https://img.shields.io/badge/Stack-Next.js%20%C2%B7%20Yjs%20%C2%B7%20Cesium%20%C2%B7%20Cerbos-0078D4)](#-technology-stack)
 [![Defense + Commercial](https://img.shields.io/badge/Domain-Defense%20%2B%20Commercial-success)](#-use-cases)
 
@@ -24,6 +24,53 @@ Nizam al-Mulk is a **modern, web-native, real-time, AI-augmented command & contr
 This is the modern evolution of military C2 systems (DCGS, AEGIS, NCDS) — and the civilian equivalent (emergency dispatch, ATC, maritime VTS) — built as one unified platform.
 
 **Dual-use**: Joint Operations Centers, intelligence fusion cells (defense) + 911/EOC dispatch, air-traffic management, port VTS, and utility grid operations (commercial).
+
+---
+
+## 🚦 Repository Status
+
+The first vertical slice is built: a **shared operational map** where several operators see each other's cursors and draw points, lines and areas together in real time (Yjs + Hocuspocus, persisted to Postgres/PostGIS), with a **live aircraft layer** from OpenSky polled server-side. The numbered build plan is in [design/build-roadmap.md](design/build-roadmap.md).
+
+Nizam currently reads public feeds directly, behind a small `TrackSource` adapter, so it runs on its own; the [al-Idrisi](https://github.com/forhad-h/idrisi-platform) pipeline replaces those adapters once it's running.
+
+### Running locally
+
+You need Node.js 22.12+, pnpm 10 (`corepack enable`), and Docker.
+
+```bash
+pnpm install
+cp .env.example .env    # optional: defaults work out of the box
+pnpm db:up              # Postgres 16 + PostGIS on localhost:5432
+pnpm dev                # web :3000, collab :1234, api :4000
+```
+
+Open http://localhost:3000 in two browser windows (each tab is its own operator, with a random callsign you can rename). Move the mouse to see each other's cursors; draw with **Point** (P), **Line** (L) or **Area** (G), finish lines and areas with a double-click or Enter, press Esc to stop drawing. Click an annotation to label or delete it. Use `/?room=<name>` for a separate map.
+
+| Setting | Default | Notes |
+|---|---|---|
+| `TRACK_SOURCE` | `opensky` | `synthetic` gives moving aircraft with no network (air-gapped dev, demos) |
+| `TRACK_BBOX` | `22,119,26,122` | `minLat,minLon,maxLat,maxLon` (Taiwan Strait). Under 25 sq deg costs one OpenSky credit per poll |
+| `TRACK_POLL_INTERVAL_MS` | 120 s anonymous, 30 s with an account | Anonymous OpenSky allows about 400 requests a day; set `OPENSKY_CLIENT_ID` / `OPENSKY_CLIENT_SECRET` for more |
+| `NEXT_PUBLIC_MAP_STYLE` | OpenFreeMap "liberty" | Any MapLibre style URL, or `offline` for the bundled basemap (it's also the automatic fallback). Set in `apps/web/.env.local` |
+
+Other commands:
+
+```bash
+pnpm lint && pnpm typecheck      # static checks
+pnpm test                        # unit tests; Postgres integration tests run when DATABASE_URL is set
+pnpm build                       # production build of the web app
+pnpm --filter @nizam/e2e install-browser && pnpm test:e2e   # two-operator browser test (needs db up + pnpm build)
+```
+
+| Path | What it is |
+|---|---|
+| `apps/web` | Next.js dashboard (MapLibre, Yjs client) |
+| `apps/collab` | Hocuspocus server: document sync, presence, Postgres persistence |
+| `apps/api` | Fastify API: live tracks as REST and Server-Sent Events |
+| `packages/core` | Shared domain model: annotations, presence, tracks, geometry |
+| `packages/feeds` | `TrackSource` adapters (OpenSky, synthetic) and the poller |
+| `packages/db` | SQL migrations and the collaboration document store |
+| `e2e` | Playwright browser tests |
 
 ---
 

@@ -1,0 +1,22 @@
+{
+  "name": "@nizam/collab",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Hocuspocus (Yjs) collaboration server with Postgres persistence.",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@hocuspocus/extension-database": "^4.11.0",
+    "@hocuspocus/server": "^4.11.0",
+    "@nizam/core": "workspace:*",
+    "@nizam/db": "workspace:*",
+    "yjs": "^13.6.33"
+  },
+  "devDependencies": {
+    "@hocuspocus/provider": "^4.11.0"
+  }
+}

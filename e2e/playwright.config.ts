@@ -2,8 +2,9 @@ import { defineConfig, devices } from "@playwright/test";
 
 /**
  * Starts collab, api (synthetic aircraft) and the production web build, then
- * drives two browser contexts as two operators. Needs Postgres running
- * (`pnpm db:up`) and the web app built (`pnpm build`).
+ * drives browser contexts as separate operators who sign in through Keycloak.
+ * Needs Postgres and Keycloak running (`pnpm services:up`) and the web app
+ * built (`pnpm build`).
  *
  * PLAYWRIGHT_CHROMIUM_PATH lets you point at a locally installed Chromium.
  */

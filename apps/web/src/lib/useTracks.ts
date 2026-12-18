@@ -4,6 +4,7 @@ import { bboxSchema, feedStatusSchema, trackSnapshotSchema, type BBox, type Feed
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { apiUrl } from "./config";
+import { createSseParser } from "./sse";
 
 const payloadSchema = z.object({ snapshot: trackSnapshotSchema.nullable(), status: feedStatusSchema });
 
@@ -15,42 +16,81 @@ export interface TrackFeed {
   region: BBox | null;
 }
 
-/** Subscribes to the API's Server-Sent Events stream of aircraft tracks. */
-export function useTracks(): TrackFeed {
+class Unauthorized extends Error {}
+
+/**
+ * Subscribes to the API's Server-Sent Events stream of aircraft tracks.
+ * Read with fetch rather than EventSource so the access token goes in the
+ * Authorization header. The API ends the stream when the token expires; we
+ * reconnect at once with a renewed one, and back off on other failures.
+ */
+export function useTracks(getAccessToken: () => Promise<string>): TrackFeed {
   const [feed, setFeed] = useState<TrackFeed>({ snapshot: null, status: null, connected: false, region: null });
 
   useEffect(() => {
     const base = apiUrl();
-    let cancelled = false;
+    const abort = new AbortController();
+    const { signal } = abort;
 
-    fetch(`${base}/api/config`)
+    const authed = async (path: string) => {
+      const res = await fetch(`${base}${path}`, {
+        headers: { authorization: `Bearer ${await getAccessToken()}` },
+        cache: "no-store",
+        signal,
+      });
+      if (res.status === 401) throw new Unauthorized();
+      if (!res.ok || !res.body) throw new Error(`API returned ${res.status}`);
+      return res;
+    };
+
+    authed("/api/config")
       .then((r) => r.json())
       .then((body: unknown) => {
         const region = bboxSchema.safeParse((body as { bbox?: unknown }).bbox);
-        if (!cancelled && region.success) setFeed((f) => ({ ...f, region: region.data }));
+        if (region.success) setFeed((f) => ({ ...f, region: region.data }));
       })
       .catch(() => undefined);
 
-    const events = new EventSource(`${base}/api/tracks/stream`);
-    events.addEventListener("open", () => setFeed((f) => ({ ...f, connected: true })));
-    events.addEventListener("error", () => setFeed((f) => ({ ...f, connected: false })));
-    events.addEventListener("tracks", (e) => {
-      const parsed = payloadSchema.safeParse(JSON.parse((e as MessageEvent<string>).data));
-      if (!parsed.success) return;
-      setFeed((f) => ({
-        ...f,
-        connected: true,
-        status: parsed.data.status,
-        // Keep the last good picture while the upstream is rate limited or down.
-        snapshot: parsed.data.snapshot ?? f.snapshot,
-      }));
-    });
-
-    return () => {
-      cancelled = true;
-      events.close();
+    const stream = async () => {
+      let failures = 0;
+      while (!signal.aborted) {
+        try {
+          const res = await authed("/api/tracks/stream");
+          failures = 0;
+          setFeed((f) => ({ ...f, connected: true }));
+          const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+          const parse = createSseParser();
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            for (const e of parse(value)) {
+              if (e.event !== "tracks") continue;
+              const parsed = payloadSchema.safeParse(JSON.parse(e.data));
+              if (!parsed.success) continue;
+              setFeed((f) => ({
+                ...f,
+                connected: true,
+                status: parsed.data.status,
+                // Keep the last good picture while the upstream is rate limited or down.
+                snapshot: parsed.data.snapshot ?? f.snapshot,
+              }));
+            }
+          }
+          // Stream ended (token expired or API restarting): reconnect straight away.
+        } catch (err) {
+          if (signal.aborted) return;
+          setFeed((f) => ({ ...f, connected: false }));
+          // A refused token means getAccessToken couldn't renew it; the sign-in screen takes over.
+          failures += 1;
+          const delay = err instanceof Unauthorized ? 5_000 : Math.min(30_000, 1_000 * 2 ** Math.min(failures, 5));
+          await new Promise((r) => setTimeout(r, delay));
+        }
+      }
     };
-  }, []);
+    void stream();
+
+    return () => abort.abort();
+  }, [getAccessToken]);
 
   return feed;
 }

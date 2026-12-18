@@ -1,10 +1,11 @@
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import type { Server } from "@hocuspocus/server";
-import { addAnnotation, listAnnotations, peersFromAwareness, removeAnnotation } from "@nizam/core";
+import { createTestIssuer, type TestIssuer } from "@nizam/auth/testing";
+import { addAnnotation, colorForId, listAnnotations, peersFromAwareness, removeAnnotation } from "@nizam/core";
 import { createPool, migrate, type Pool } from "@nizam/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { createCollabServer } from "./server";
+import { SESSION_EXPIRED, createCollabServer } from "./server";
 
 /**
  * End-to-end check of the collaboration slice against a real Postgres/PostGIS:
@@ -21,27 +22,51 @@ async function until(check: () => boolean, what: string, timeoutMs = 5000): Prom
   }
 }
 
-function connect(server: Server, name: string) {
+type TokenFn = () => Promise<string>;
+
+function connect(server: Server, name: string, token: string | TokenFn) {
   const document = new Y.Doc();
+  const closes: string[] = [];
+  let denied: string | null = null;
   const provider = new HocuspocusProvider({
     url: `ws://127.0.0.1:${server.address.port}`,
     name,
     document,
+    token,
+    onClose: ({ event }) => closes.push(event.reason),
+    onAuthenticationFailed: ({ reason }) => {
+      denied = reason;
+    },
   });
-  return { document, provider };
+  return { document, provider, closes, denied: () => denied };
 }
 
 describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
   let pool: Pool;
   let server: Server;
+  let issuer: TestIssuer;
   const docName = `test-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  const start = async () => {
-    const s = createCollabServer({ pool, port: 0, address: "127.0.0.1", debounceMs: 50, maxDebounceMs: 200, quiet: true, stopOnSignals: false, log: () => {} });
+  const start = async (refreshLeadMs?: number) => {
+    const s = createCollabServer({
+      pool,
+      verifier: issuer.verifier("nizam-collab"),
+      refreshLeadMs,
+      port: 0,
+      address: "127.0.0.1",
+      debounceMs: 50,
+      maxDebounceMs: 200,
+      quiet: true,
+      stopOnSignals: false,
+      log: () => {},
+    });
     await s.listen();
     return s;
   };
+  const amira = () => issuer.token({ sub: "user-amira", username: "amira", givenName: "Amira", familyName: "Haddad" });
+  const bilal = () => issuer.token({ sub: "user-bilal", username: "bilal", givenName: "Bilal", familyName: "Qureshi" });
 
   beforeAll(async () => {
+    issuer = await createTestIssuer();
     pool = createPool(DATABASE_URL);
     await migrate(pool);
     server = await start();
@@ -54,17 +79,19 @@ describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
   });
 
   it("syncs annotations and presence between two operators and persists them", async () => {
-    const alpha = connect(server, docName);
-    const bravo = connect(server, docName);
+    const alpha = connect(server, docName, await amira());
+    const bravo = connect(server, docName, await bilal());
     await until(() => alpha.provider.isSynced && bravo.provider.isSynced, "initial sync");
 
-    // Presence: each operator sees the other's cursor.
-    alpha.provider.setAwarenessField("operator", { id: "a", name: "Falcon-11", color: "#e6194b" });
+    // Presence: each operator sees the other's cursor, under the name in their token.
+    // Alpha claims to be someone else; the server stamps the verified identity instead.
+    alpha.provider.setAwarenessField("operator", { id: "user-bilal", name: "Bilal Qureshi", color: "#4363d8" });
     alpha.provider.setAwarenessField("cursor", [120.5, 24.1]);
-    bravo.provider.setAwarenessField("operator", { id: "b", name: "Raven-22", color: "#4363d8" });
+    bravo.provider.setAwarenessField("operator", { id: "user-bilal", name: "Bilal Qureshi", color: "#4363d8" });
     const bravoSees = () =>
       peersFromAwareness(bravo.provider.awareness!.getStates() as Map<number, Record<string, unknown>>, bravo.document.clientID);
-    await until(() => bravoSees().some((p) => p.operator.name === "Falcon-11" && p.cursor?.[0] === 120.5), "presence");
+    await until(() => bravoSees().some((p) => p.operator.name === "Amira Haddad" && p.cursor?.[0] === 120.5), "presence");
+    expect(bravoSees()[0]!.operator).toEqual({ id: "user-amira", name: "Amira Haddad", color: colorForId("user-amira") });
 
     // Annotations drawn by one operator appear for the other.
     const poly = addAnnotation(alpha.document, {
@@ -95,16 +122,70 @@ describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
   it("reloads the map from Postgres after a server restart", async () => {
     await server.destroy();
     server = await start();
-    const charlie = connect(server, docName);
+    const charlie = connect(server, docName, await amira());
     await until(() => charlie.provider.isSynced, "sync after restart");
     expect(listAnnotations(charlie.document).map((a) => a.label)).toEqual(["Patrol box"]);
     charlie.provider.destroy();
   });
 
   it("rejects malformed document names", async () => {
-    const bad = connect(server, "../etc/passwd");
+    const bad = connect(server, "../etc/passwd", await amira());
     await new Promise((r) => setTimeout(r, 300));
     expect(bad.provider.isSynced).toBe(false);
     bad.provider.destroy();
   });
+
+  it("refuses operators without a valid token", async () => {
+    const other = await createTestIssuer("http://evil.test/realms/nizam");
+    const attempts = [
+      connect(server, docName, ""),
+      connect(server, docName, await issuer.token({ ttlSec: -30 })),
+      connect(server, docName, await issuer.token({ audience: "nizam-api" })),
+      connect(server, docName, await other.token()),
+    ];
+    await until(() => attempts.every((a) => a.denied() !== null), "denials");
+    expect(attempts.map((a) => a.denied())).toEqual([
+      "no access token",
+      "access token expired",
+      expect.stringContaining("invalid access token"),
+      expect.stringContaining("invalid access token"),
+    ]);
+    for (const a of attempts) {
+      expect(a.provider.isSynced).toBe(false);
+      a.provider.destroy();
+    }
+  });
+
+  it("keeps the socket open across token refreshes, and closes it when the session ends", async () => {
+    // Tokens live 2s; the server asks for a fresh one 1.5s before expiry.
+    const shortServer = await start(1_500);
+    try {
+      const short = () => issuer.token({ sub: "user-amira", ttlSec: 2 });
+      const refreshing = connect(shortServer, docName, short);
+      await until(() => refreshing.provider.isSynced, "sync");
+      await new Promise((r) => setTimeout(r, 3_500));
+      expect(refreshing.closes).toEqual([]);
+      expect(refreshing.provider.isSynced).toBe(true);
+      refreshing.provider.destroy();
+
+      // A browser whose session has ended keeps offering the old token: the server hangs up.
+      const stale = await short();
+      const ended = connect(shortServer, docName, async () => stale);
+      await until(() => ended.provider.isSynced, "sync");
+      await until(() => ended.closes.length > 0, "close on expiry", 5_000);
+      expect(ended.closes).toEqual([SESSION_EXPIRED]);
+      ended.provider.destroy();
+
+      // Someone else's token cannot take over an open session.
+      let swap = false;
+      const hijack = connect(shortServer, docName, () => (swap ? bilal() : short()));
+      await until(() => hijack.provider.isSynced, "sync");
+      swap = true;
+      await until(() => hijack.closes.length > 0, "close on identity change", 5_000);
+      expect(hijack.closes).toEqual(["token belongs to a different operator"]);
+      hijack.provider.destroy();
+    } finally {
+      await shortServer.destroy();
+    }
+  }, 30_000);
 });

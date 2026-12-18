@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OPERATOR_COLORS, colorForId, peersFromAwareness, randomCallsign } from "./presence";
+import { OPERATOR_COLORS, colorForId, operatorFor, peersFromAwareness } from "./presence";
 
 describe("presence", () => {
   it("derives a stable color from an id", () => {
@@ -7,9 +7,11 @@ describe("presence", () => {
     expect(OPERATOR_COLORS).toContain(colorForId("xyz"));
   });
 
-  it("makes callsigns like Falcon-42", () => {
-    expect(randomCallsign(() => 0)).toBe("Falcon-10");
-    expect(randomCallsign(() => 0.999)).toMatch(/^[A-Z][a-z]+-\d{2}$/);
+  it("gives a signed-in operator their account id, name and a stable colour", () => {
+    const op = operatorFor({ sub: "8f2c-amira", name: "Amira Haddad" });
+    expect(op).toEqual({ id: "8f2c-amira", name: "Amira Haddad", color: colorForId("8f2c-amira") });
+    expect(operatorFor({ sub: "8f2c-amira", name: "Amira H." }).color).toBe(op.color);
+    expect(operatorFor({ sub: "x", name: "" }).name).toBe("Operator");
   });
 
   it("lists valid peers and excludes ourselves", () => {

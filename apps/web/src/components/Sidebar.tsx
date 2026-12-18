@@ -20,7 +20,8 @@ const KIND_LABEL: Record<AnnotationKind, string> = { point: "Point", line: "Line
 interface SidebarProps {
   room: string;
   operator: Operator;
-  onRename: (name: string) => void;
+  username: string | null;
+  onSignOut: () => void;
   collab: Collab;
   feed: TrackFeed;
   basemap: "online" | "offline";
@@ -81,21 +82,6 @@ function LabelEditor(props: { label: string; onLabel: (label: string) => void; o
   );
 }
 
-function CallsignInput(props: { name: string; onRename: (name: string) => void }) {
-  const [name, setName] = useState(props.name);
-  return (
-    <input
-      aria-label="Your callsign"
-      className="callsign"
-      value={name}
-      maxLength={32}
-      onChange={(e) => setName(e.target.value)}
-      onBlur={() => props.onRename(name.trim())}
-      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-    />
-  );
-}
-
 function AnnotationRow(props: {
   a: Annotation;
   selected: boolean;
@@ -149,6 +135,14 @@ export function Sidebar(props: SidebarProps) {
           </span>
           <span className="muted">room {props.room}</span>
         </div>
+        <div className="row account">
+          <span data-testid="signed-in-as" title={props.username ?? undefined}>
+            {operator.name}
+          </span>
+          <button type="button" onClick={props.onSignOut}>
+            Sign out
+          </button>
+        </div>
       </header>
 
       <section>
@@ -156,7 +150,7 @@ export function Sidebar(props: SidebarProps) {
         <ul className="operators" data-testid="operators">
           <li>
             <Dot color={operator.color} />
-            <CallsignInput key={operator.name} name={operator.name} onRename={props.onRename} />
+            <span>{operator.name}</span>
             <span className="muted">you</span>
           </li>
           {collab.peers.map((p) => (

@@ -1,3 +1,4 @@
+import { AUDIENCES, createTokenVerifier, issuerFromEnv } from "@nizam/auth";
 import { TrackPoller } from "@nizam/feeds";
 import { buildApi } from "./app";
 import { loadConfig } from "./config";
@@ -17,9 +18,11 @@ const poller = new TrackPoller({
   onError: (err) => console.warn(`[api] ${config.source.id} poll failed: ${err instanceof Error ? err.message : String(err)}`),
 });
 
-const app = await buildApi({ poller, bbox: config.bbox, corsOrigins: config.corsOrigins, logger: true });
+const verifier = createTokenVerifier({ issuer: issuerFromEnv(), audience: AUDIENCES.api });
+const app = await buildApi({ poller, bbox: config.bbox, corsOrigins: config.corsOrigins, verifier, logger: true });
 poller.start();
 await app.listen({ port: config.port, host: config.host });
+app.log.info(`accepting operator tokens from ${verifier.issuer}`);
 app.log.info(`polling ${config.source.id} every ${config.pollIntervalMs / 1000}s for bbox ${JSON.stringify(config.bbox)}`);
 
 const shutdown = async () => {

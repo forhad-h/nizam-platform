@@ -17,5 +17,32 @@ services:
       timeout: 5s
       retries: 30
 
+  # Operator identity (OIDC). Dev mode only: in-memory store, plain HTTP, and
+  # the demo realm in infra/keycloak imported on every start.
+  # Admin console: http://localhost:8080/admin (admin / admin).
+  keycloak:
+    image: keycloak/keycloak:26.8
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./infra/keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      # The image has no curl, so ask the management port through bash's /dev/tcp.
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '"UP"' <&3
+      interval: 3s
+      timeout: 5s
+      retries: 60
+      start_period: 10s
+
 volumes:
   nizam-db:

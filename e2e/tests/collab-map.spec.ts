@@ -12,24 +12,52 @@ async function clickMap(page: Page, fx: number, fy: number) {
   await page.mouse.click(p.x, p.y);
 }
 
+/** Demo operators from infra/keycloak/nizam-realm.json. */
+const PASSWORD = "nizam-demo";
+
+/** Opens a room, signs in on Keycloak's page, and lands back in the same room. */
+async function signIn(page: Page, url: string, username: string) {
+  await page.goto(url);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL(/\/realms\/nizam\/protocol\/openid-connect\/auth/);
+  await page.locator("#username").fill(username);
+  await page.locator("#password").fill(PASSWORD);
+  await page.locator("#kc-login").click();
+  await page.waitForURL((u) => u.pathname === "/" && u.search === url.slice(1));
+}
+
+test("the map and the API are closed to anyone who hasn't signed in", async ({ page, request }) => {
+  await page.goto(roomUrl());
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByTestId("map")).toHaveCount(0);
+
+  for (const path of ["/api/tracks", "/api/config", "/api/tracks/stream"]) {
+    expect((await request.get(`http://localhost:4000${path}`)).status(), path).toBe(401);
+  }
+});
+
 test("two operators share presence, drawings and the air picture", async ({ browser }) => {
   const url = roomUrl();
-  // Separate contexts = separate operators.
+  // Separate contexts = separate operators, each with their own Keycloak account.
   const alpha = await (await browser.newContext()).newPage();
   const bravo = await (await browser.newContext()).newPage();
-  await Promise.all([alpha.goto(url), bravo.goto(url)]);
+  await Promise.all([signIn(alpha, url, "amira"), signIn(bravo, url, "bilal")]);
 
+  await expect(alpha.getByTestId("signed-in-as")).toHaveText("Amira Haddad");
+  await expect(bravo.getByTestId("signed-in-as")).toHaveText("Bilal Qureshi");
   for (const page of [alpha, bravo]) {
     await expect(page.getByTestId("collab-status")).toHaveText("Live");
     await expect(page.getByRole("heading", { name: "Operators (2)" })).toBeVisible();
   }
+  // Each sees the other by their real name.
+  await expect(alpha.getByTestId("operators")).toContainText("Bilal Qureshi");
+  await expect(bravo.getByTestId("operators")).toContainText("Amira Haddad");
 
-  // Alpha's cursor appears on Bravo's map, labelled with Alpha's callsign.
-  const alphaName = await alpha.getByLabel("Your callsign").inputValue();
+  // Alpha's cursor appears on Bravo's map, labelled with Alpha's name.
   const p = await mapPoint(alpha, 0.5, 0.5);
   await alpha.mouse.move(p.x, p.y);
   await alpha.mouse.move(p.x + 20, p.y + 10, { steps: 5 });
-  await expect(bravo.locator(".peer-cursor-label", { hasText: alphaName })).toBeVisible();
+  await expect(bravo.locator(".peer-cursor-label", { hasText: "Amira Haddad" })).toBeVisible();
 
   // Alpha draws an area; Bravo sees it.
   await alpha.keyboard.press("g");
@@ -57,11 +85,17 @@ test("two operators share presence, drawings and the air picture", async ({ brow
   await bravo.getByRole("button", { name: "Delete" }).click();
   await expect(alpha.getByRole("heading", { name: "Annotations (1)" })).toBeVisible();
 
-  // The live air picture is on.
+  // The live air picture is on (the stream is authenticated with the operator's token).
   await expect(alpha.getByTestId("aircraft-count")).not.toHaveText("0");
 
-  // A latecomer gets the persisted map.
+  // A latecomer gets the persisted map, and sees who drew what.
   const charlie = await (await browser.newContext()).newPage();
-  await charlie.goto(url);
+  await signIn(charlie, url, "chen");
   await expect(charlie.getByTestId("annotations")).toContainText("Patrol box");
+  await expect(charlie.getByTestId("annotations")).toContainText("by Amira Haddad");
+
+  // Signing out ends the session and leaves the map.
+  await bravo.getByRole("button", { name: "Sign out" }).click();
+  await expect(bravo.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await expect(alpha.getByRole("heading", { name: "Operators (2)" })).toBeVisible();
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canEditAnnotation, compartmentOf, isClearance, OUTSIDE_REGION, regionOf, roomFor, roomOfDocument } from "./access";
+import { canEditAnnotation, compartmentOf, isClearance, labelRange, mapDocumentName, OUTSIDE_REGION, parseMapDocument, regionOf, roomFor, roomForDocument, roomOfDocument } from "./access";
 
 describe("access vocabulary", () => {
   it("places positions in regions, with the shared border going north", () => {
@@ -16,8 +16,25 @@ describe("access vocabulary", () => {
     expect(roomOfDocument("map-harbor")).toBe("harbor");
   });
 
+  it("names classified layers of a room after their level", () => {
+    expect(mapDocumentName("default")).toBe("map-default");
+    expect(mapDocumentName("default", "TOP_SECRET")).toBe("map-default.top_secret");
+    expect(parseMapDocument("map-default.secret")).toEqual({ room: "default", layer: "SECRET" });
+    expect(parseMapDocument("map-harbor")).toEqual({ room: "harbor", layer: null });
+    expect(parseMapDocument("map-x.cosmic")).toEqual({ room: "x.cosmic", layer: null });
+    expect(roomOfDocument("map-sentinel.secret")).toBe("sentinel");
+  });
+
+  it("classifies a layer at its level and limits the labels each document may hold", () => {
+    expect(roomForDocument({ room: "sentinel", layer: "SECRET" })).toMatchObject({ name: "sentinel", classification: "SECRET", region: "strait-north" });
+    expect(roomForDocument({ room: "harbor", layer: null }).classification).toBe("SECRET");
+    expect(labelRange({ room: "sentinel", layer: null })).toEqual({ min: "UNCLASSIFIED", max: "CONFIDENTIAL" });
+    expect(labelRange({ room: "default", layer: "SECRET" })).toEqual({ min: "SECRET", max: "SECRET" });
+  });
+
   it("recognises clearances and compartments", () => {
     expect(isClearance("SECRET")).toBe(true);
+    expect(isClearance("FOUO")).toBe(true);
     expect(isClearance("secret")).toBe(false);
     expect(compartmentOf("opensky")).toBe("air");
   });

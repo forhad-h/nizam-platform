@@ -1,4 +1,9 @@
 import { z } from "zod";
+import { levelSchema } from "./classification";
+
+/** Track fields that can carry their own security label (field-level redaction, Plan 06). */
+export const LABELLED_TRACK_FIELDS = ["callsign", "country", "altitudeM", "velocityMps", "headingDeg", "verticalRateMps"] as const;
+export type LabelledTrackField = (typeof LABELLED_TRACK_FIELDS)[number];
 
 /**
  * A live sensor track as the dashboard sees it. Today this is one ADS-B
@@ -22,6 +27,17 @@ export const trackSchema = z.object({
   onGround: z.boolean(),
   /** Unix seconds of the last position report. */
   lastContact: z.number(),
+  /**
+   * Security label of the track itself (that it exists, where it is). A
+   * source may set it; the classification guide raises it where needed. As
+   * sent to an operator, it is the aggregate: the highest label of what they
+   * received of the track.
+   */
+  classification: levelSchema.optional(),
+  /** Labels of individual fields that sit above the track's own label. */
+  fieldLabels: z.partialRecord(z.enum(LABELLED_TRACK_FIELDS), levelSchema).optional(),
+  /** Fields withheld from this operator (set to null) because they're labelled above their clearance. */
+  redacted: z.array(z.enum(LABELLED_TRACK_FIELDS)).optional(),
 });
 export type Track = z.infer<typeof trackSchema>;
 
@@ -56,6 +72,7 @@ export function tracksToFeatureCollection(tracks: Track[]) {
         headingDeg: t.headingDeg ?? 0,
         velocityMps: t.velocityMps ?? -1,
         onGround: t.onGround,
+        classification: t.classification ?? "UNCLASSIFIED",
       },
     })),
   };

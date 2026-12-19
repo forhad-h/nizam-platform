@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 import { z } from "zod";
+import { levelSchema, type Level } from "./classification";
 import { lngLatSchema, type LngLat } from "./geo";
 
 /**
@@ -28,6 +29,11 @@ const baseFields = {
    * admins may change them.
    */
   createdById: z.string().max(64).optional(),
+  /**
+   * Security label (Plan 06). Annotations from before Plan 06 have none and
+   * count as their document's level (see annotationLevel).
+   */
+  classification: levelSchema.optional(),
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),
 };
@@ -71,6 +77,7 @@ export interface NewAnnotation {
   color: string;
   createdBy: string;
   createdById?: string;
+  classification?: Level;
   label?: string;
   id?: string;
 }
@@ -103,6 +110,7 @@ export function addAnnotation(doc: Y.Doc, input: NewAnnotation, now = Date.now()
     color: input.color,
     createdBy: input.createdBy,
     ...(input.createdById ? { createdById: input.createdById } : {}),
+    ...(input.classification ? { classification: input.classification } : {}),
     createdAt: now,
     updatedAt: now,
   });
@@ -110,7 +118,12 @@ export function addAnnotation(doc: Y.Doc, input: NewAnnotation, now = Date.now()
   return annotation;
 }
 
-export type AnnotationPatch = Partial<Pick<Annotation, "label" | "color" | "coordinates">>;
+export type AnnotationPatch = Partial<Pick<Annotation, "label" | "color" | "coordinates" | "classification">>;
+
+/** An annotation's label; unlabelled ones (from before Plan 06) take their document's level. */
+export function annotationLevel(a: Pick<Annotation, "classification">, documentLevel: Level): Level {
+  return a.classification ?? documentLevel;
+}
 
 /** Applies a patch to an existing annotation. Returns the new value, or null if it is gone. */
 export function updateAnnotation(

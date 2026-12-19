@@ -29,3 +29,22 @@ tests:
       - { principal: dana, resource: south_maritime, actions: { view: EFFECT_DENY } }
       - { principal: bare, resource: north_air, actions: { view: EFFECT_DENY } }
       - { principal: guest, resource: north_air, actions: { view: EFFECT_DENY } }
+
+  - name: no read up on labelled tracks and fields
+    input:
+      principals: [amira, bilal, dana]
+      resources: [north_air_fouo, north_air_secret, north_air_top_secret]
+      actions: [view]
+    expected:
+      # SECRET: up to SECRET.
+      - { principal: amira, resource: north_air_fouo, actions: { view: EFFECT_ALLOW } }
+      - { principal: amira, resource: north_air_secret, actions: { view: EFFECT_ALLOW } }
+      - { principal: amira, resource: north_air_top_secret, actions: { view: EFFECT_DENY } }
+      # CONFIDENTIAL: FOUO but not SECRET.
+      - { principal: bilal, resource: north_air_fouo, actions: { view: EFFECT_ALLOW } }
+      - { principal: bilal, resource: north_air_secret, actions: { view: EFFECT_DENY } }
+      - { principal: bilal, resource: north_air_top_secret, actions: { view: EFFECT_DENY } }
+      # UNCLASSIFIED: not even FOUO.
+      - { principal: dana, resource: north_air_fouo, actions: { view: EFFECT_DENY } }
+      - { principal: dana, resource: north_air_secret, actions: { view: EFFECT_DENY } }
+      - { principal: dana, resource: north_air_top_secret, actions: { view: EFFECT_DENY } }

@@ -3,7 +3,7 @@
 import type { RoomAccess } from "@nizam/core";
 import { useEffect, useState } from "react";
 import { apiUrl } from "./config";
-import { meSchema, roomInfoSchema, roomListSchema, type Me, type RoomInfo } from "./access";
+import { meSchema, roomInfoSchema, roomListSchema, type LayerInfo, type Me, type RoomInfo } from "./access";
 
 export interface AccessState {
   status: "loading" | "ready" | "error";
@@ -11,6 +11,8 @@ export interface AccessState {
   /** This room, as the policies let this operator see it. */
   room: RoomInfo | null;
   access: RoomAccess;
+  /** The room's classified layers this operator may open (Plan 06). */
+  layers: LayerInfo[];
   /** Known rooms the operator may open. */
   rooms: RoomInfo[];
   error: string | null;
@@ -28,7 +30,7 @@ export function useAccess(
   getAccessToken: () => Promise<string>,
   onTokenRenewed: (listener: () => void) => () => void,
 ): AccessState {
-  const [state, setState] = useState<AccessState>({ status: "loading", me: null, room: null, access: NONE, rooms: [], error: null });
+  const [state, setState] = useState<AccessState>({ status: "loading", me: null, room: null, access: NONE, layers: [], rooms: [], error: null });
   const [version, setVersion] = useState(0);
 
   useEffect(() => onTokenRenewed(() => setVersion((v) => v + 1)), [onTokenRenewed]);
@@ -52,6 +54,7 @@ export function useAccess(
           me: meSchema.parse(me),
           room: parsedRoom,
           access: parsedRoom.access,
+          layers: parsedRoom.layers ?? [],
           rooms: roomListSchema.parse(rooms).rooms,
           error: null,
         });

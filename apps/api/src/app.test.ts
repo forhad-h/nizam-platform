@@ -1,7 +1,7 @@
 import { createTestIssuer } from "@nizam/auth/testing";
 import type { Authorizer } from "@nizam/authz";
 import { createStaticAuthorizer, createUnavailableAuthorizer } from "@nizam/authz/testing";
-import { regionOf } from "@nizam/core";
+import { dominates, isLevel, regionOf } from "@nizam/core";
 import { SyntheticSource, TrackPoller } from "@nizam/feeds";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApi, type RoomEntry, type TracksPayload } from "./app";
@@ -151,6 +151,53 @@ describe("api authorization", async () => {
     expect(data.scope).toEqual(["strait-north:air", "strait-north:maritime"]);
     expect(data.snapshot!.tracks.length).toBeGreaterThan(0);
     expect(data.snapshot!.tracks.every((t) => regionOf(t.lat, t.lon) === "strait-north")).toBe(true);
+  });
+
+  it("never sends tracks or fields above the operator's clearance", async () => {
+    const { app } = await setup();
+    const get = async (clearance: string) => (await app.inject({ url: "/api/tracks", headers: await as({ clearance }) })).json() as TracksPayload;
+
+    // Every fourth synthetic aircraft is SECRET, and callsigns are FOUO.
+    const secret = await get("SECRET");
+    expect(secret.snapshot!.tracks).toHaveLength(40);
+    expect(secret.classification).toBe("SECRET");
+    expect(secret.snapshot!.tracks.every((t) => t.callsign !== null && !t.redacted && !t.fieldLabels)).toBe(true);
+
+    const confidential = await get("CONFIDENTIAL");
+    expect(confidential.snapshot!.tracks).toHaveLength(30);
+    expect(confidential.classification).toBe("FOUO");
+
+    const unclassified = await get("UNCLASSIFIED");
+    expect(unclassified.snapshot!.tracks).toHaveLength(30);
+    expect(unclassified.classification).toBe("UNCLASSIFIED");
+    for (const t of unclassified.snapshot!.tracks) {
+      expect(t).toMatchObject({ callsign: null, country: null, redacted: ["callsign", "country"], classification: "UNCLASSIFIED" });
+    }
+    // A clearance the policies don't know sees nothing.
+    expect((await get("COSMIC")).snapshot!.tracks).toEqual([]);
+  });
+
+  it("lists the classified layers of a room the operator may open", async () => {
+    const { app } = await setup(
+      createStaticAuthorizer({
+        room: (user, room) => {
+          const read = isLevel(user.clearance) && dominates(user.clearance, room.classification);
+          return { read, draw: read, admin: false };
+        },
+      }),
+    );
+    const layers = async (room: string, clearance: string) =>
+      ((await app.inject({ url: `/api/rooms/${room}`, headers: await as({ clearance }) })).json() as { layers?: Array<{ level: string; document: string }> })
+        .layers;
+    expect(await layers("default", "SECRET")).toEqual([
+      { level: "FOUO", document: "map-default.fouo", access: { read: true, draw: true, admin: false } },
+      { level: "CONFIDENTIAL", document: "map-default.confidential", access: { read: true, draw: true, admin: false } },
+      { level: "SECRET", document: "map-default.secret", access: { read: true, draw: true, admin: false } },
+    ]);
+    expect(await layers("default", "UNCLASSIFIED")).toEqual([]);
+    expect((await layers("sentinel", "SECRET"))!.map((l) => l.level)).toEqual(["SECRET"]);
+    // Can't open the room: no layers either.
+    expect(await layers("sentinel", "FOUO")).toBeUndefined();
   });
 
   it("lists the rooms an operator may open, with their rights", async () => {

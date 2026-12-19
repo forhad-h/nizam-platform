@@ -1,3 +1,4 @@
+import { highest, isLevel, levelFromSlug, levelSlug, LEVELS, type Level } from "./classification";
 import type { BBox } from "./geo";
 
 /**
@@ -6,12 +7,12 @@ import type { BBox } from "./geo";
  * describes the things those policies are asked about.
  */
 
-/** Clearance levels, lowest first. Plan 06 puts the same labels on data. */
-export const CLEARANCES = ["UNCLASSIFIED", "CONFIDENTIAL", "SECRET", "TOP_SECRET"] as const;
-export type Clearance = (typeof CLEARANCES)[number];
+/** Clearance levels, lowest first: the same scale as the labels on data (see classification.ts). */
+export const CLEARANCES = LEVELS;
+export type Clearance = Level;
 
 export function isClearance(value: unknown): value is Clearance {
-  return typeof value === "string" && (CLEARANCES as readonly string[]).includes(value);
+  return isLevel(value);
 }
 
 /** Regions an operator can be assigned to cover. `"*"` in a token means all of them. */
@@ -82,9 +83,61 @@ export function roomFor(name: string): Room {
 /** Room names as the web app makes them from `?room=`. */
 export const ROOM_NAME = /^[a-z0-9-]{1,48}$/;
 
-/** Collab documents are named "map-<room>". */
+/**
+ * Collab documents are named "map-<room>" for the room itself, and
+ * "map-<room>.<level>" for a classified layer of it (Plan 06), e.g.
+ * "map-default.secret".
+ *
+ * A Yjs document reaches every client that opens it whole, so it can't hide
+ * some annotations from some of them. A room therefore keeps annotations
+ * labelled up to its own classification in its main document, and anything
+ * labelled higher in a separate layer document per level, which only
+ * operators cleared for that level may open ("no read up").
+ */
+export interface MapDocument {
+  room: string;
+  /** The layer's level, or null for the room's main document. */
+  layer: Level | null;
+}
+
+export function mapDocumentName(room: string, layer: Level | null = null): string {
+  return layer ? `map-${room}.${levelSlug(layer)}` : `map-${room}`;
+}
+
+/** Splits a document name into room and layer. Unknown layer suffixes are left in the room name, which then won't be a valid room. */
+export function parseMapDocument(documentName: string): MapDocument {
+  const name = documentName.startsWith("map-") ? documentName.slice(4) : documentName;
+  const dot = name.lastIndexOf(".");
+  if (dot > 0) {
+    const layer = levelFromSlug(name.slice(dot + 1));
+    if (layer) return { room: name.slice(0, dot), layer };
+  }
+  return { room: name, layer: null };
+}
+
+/**
+ * The room as the policies see it for one of its documents: a layer is a room
+ * of its own, classified at the layer's level (and never below the room).
+ */
+export function roomForDocument(doc: MapDocument): Room {
+  const room = roomFor(doc.room);
+  return doc.layer ? { ...room, classification: highest(room.classification, doc.layer) } : room;
+}
+
+/**
+ * The labels annotations in a document may carry: anything up to the room's
+ * classification in the room's main document, exactly the layer's level in a
+ * layer. Nothing above the document's own level may be written into it,
+ * since everyone who can open it would read it.
+ */
+export function labelRange(doc: MapDocument): { min: Level; max: Level } {
+  const room = roomForDocument(doc);
+  return doc.layer ? { min: room.classification, max: room.classification } : { min: "UNCLASSIFIED", max: room.classification };
+}
+
+/** The room a collab document belongs to. */
 export function roomOfDocument(documentName: string): string {
-  return documentName.startsWith("map-") ? documentName.slice(4) : documentName;
+  return parseMapDocument(documentName).room;
 }
 
 export const ROOM_ACTIONS = ["read", "draw", "admin"] as const;

@@ -1,4 +1,4 @@
-import { CLEARANCES, ROOM_ACTIONS, REGIONS, type RoomAccess } from "@nizam/core";
+import { isLevel, levelLabel, levelSchema, ROOM_ACTIONS, REGIONS, type RoomAccess } from "@nizam/core";
 import { z } from "zod";
 
 /** What GET /api/me says about the signed-in operator. */
@@ -15,6 +15,15 @@ export type Me = z.infer<typeof meSchema>;
 
 const accessSchema = z.object(Object.fromEntries(ROOM_ACTIONS.map((a) => [a, z.boolean()])) as Record<keyof RoomAccess, z.ZodBoolean>);
 
+/** A classified layer of the room the operator may open (annotations labelled above the room). */
+export const layerInfoSchema = z.object({
+  level: levelSchema,
+  /** Its collab document, e.g. "map-default.secret". */
+  document: z.string(),
+  access: accessSchema,
+});
+export type LayerInfo = z.infer<typeof layerInfoSchema>;
+
 /** GET /api/rooms/:name. Rooms the operator may not open come back with only a name. */
 export const roomInfoSchema = z.object({
   name: z.string(),
@@ -23,6 +32,7 @@ export const roomInfoSchema = z.object({
   region: z.string().optional(),
   compartments: z.array(z.string()).optional(),
   access: accessSchema,
+  layers: z.array(layerInfoSchema).optional(),
 });
 export type RoomInfo = z.infer<typeof roomInfoSchema>;
 
@@ -55,6 +65,8 @@ export function classificationTone(level: string | undefined): string {
       return "bg-red-700 text-white";
     case "CONFIDENTIAL":
       return "bg-blue-700 text-white";
+    case "FOUO":
+      return "bg-emerald-600 text-white";
     case "UNCLASSIFIED":
       return "bg-green-700 text-white";
     default:
@@ -63,7 +75,7 @@ export function classificationTone(level: string | undefined): string {
 }
 
 export function classificationLabel(level: string | undefined | null): string {
-  return level && (CLEARANCES as readonly string[]).includes(level) ? level.replace("_", " ") : "UNKNOWN";
+  return isLevel(level) ? levelLabel(level) : "UNKNOWN";
 }
 
 /**

@@ -3,7 +3,7 @@ import type { Server } from "@hocuspocus/server";
 import { createTestIssuer, type TestIssuer } from "@nizam/auth/testing";
 import type { Authorizer } from "@nizam/authz";
 import { createStaticAuthorizer, createUnavailableAuthorizer } from "@nizam/authz/testing";
-import { addAnnotation, colorForId, listAnnotations, peersFromAwareness, removeAnnotation, updateAnnotation } from "@nizam/core";
+import { addAnnotation, colorForId, dominates, isLevel, listAnnotations, peersFromAwareness, removeAnnotation, updateAnnotation } from "@nizam/core";
 import { createPool, migrate, type Pool } from "@nizam/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as Y from "yjs";
@@ -284,6 +284,73 @@ describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
     await settle();
     expect(labels(c.document)).toEqual(["Pin 2/Chen Wei"]);
     for (const x of [a, b, c]) x.provider.destroy();
+  });
+
+  it("keeps annotations labelled above a room in layers only cleared operators can open", async () => {
+    // Read and draw when cleared for the room or layer (as the Cerbos policies decide).
+    const cleared = await start(
+      undefined,
+      createStaticAuthorizer({
+        room: (user, room) => {
+          const ok = isLevel(user.clearance) && dominates(user.clearance, room.classification);
+          return { read: ok, draw: ok, admin: false };
+        },
+      }),
+    );
+    try {
+      const room = freshDoc();
+      const layer = `${room}.secret`;
+      extraDocs.push(layer);
+      const point = (doc: Y.Doc, label: string, classification?: "UNCLASSIFIED" | "FOUO" | "SECRET" | "TOP_SECRET") =>
+        addAnnotation(doc, { kind: "point", coordinates: [[120, 24]], color: "#4363d8", createdBy: "x", label, ...(classification ? { classification } : {}) });
+      const marks = (doc: Y.Doc) => listAnnotations(doc).map((x) => `${x.label}:${x.classification ?? "-"}`).sort().join();
+
+      // An UNCLASSIFIED viewer can't open the SECRET layer; a SECRET operator can.
+      const low = connect(cleared, layer, await issuer.token({ sub: "user-dana", username: "dana", clearance: "UNCLASSIFIED" }));
+      await until(() => low.denied() !== null, "denial");
+      expect(low.denied()).toBe(`dana may not open the SECRET layer of room "${room}"`);
+      low.provider.destroy();
+
+      const base = connect(cleared, room, await amira());
+      const secret = connect(cleared, layer, await amira());
+      const other = connect(cleared, room, await issuer.token({ sub: "user-dana", username: "dana", clearance: "UNCLASSIFIED" }));
+      await until(() => [base, secret, other].every((x) => x.provider.isSynced), "sync");
+
+      // The room is UNCLASSIFIED: a SECRET annotation can't be written into it,
+      // and an unlabelled one gets the room's level.
+      point(base.document, "Leak", "SECRET");
+      point(base.document, "Plain");
+      point(base.document, "Official", "FOUO");
+      await until(() => marks(other.document) === "Plain:UNCLASSIFIED", "base corrected for every reader");
+      await until(() => marks(base.document) === "Plain:UNCLASSIFIED", "base corrected for the writer");
+
+      // In the SECRET layer, lower labels are raised to SECRET and higher ones refused.
+      point(secret.document, "Raised", "UNCLASSIFIED");
+      point(secret.document, "Too high", "TOP_SECRET");
+      point(secret.document, "Watch box", "SECRET");
+      await until(() => marks(secret.document) === "Raised:SECRET,Watch box:SECRET", "layer corrected");
+
+      // Nor can a label be raised above the document afterwards.
+      const plain = listAnnotations(base.document)[0]!;
+      updateAnnotation(base.document, plain.id, { classification: "SECRET" });
+      await settle();
+      await until(() => marks(base.document) === "Plain:UNCLASSIFIED", "raise undone");
+
+      // The PostGIS projection records each annotation's label.
+      await until(() => false, "debounce", 600).catch(() => undefined);
+      const { rows } = await pool.query<{ document: string; label: string; classification: string }>(
+        "SELECT document, label, classification FROM map_annotations WHERE document = ANY($1) ORDER BY label",
+        [[room, layer]],
+      );
+      expect(rows).toEqual([
+        { document: room, label: "Plain", classification: "UNCLASSIFIED" },
+        { document: layer, label: "Raised", classification: "SECRET" },
+        { document: layer, label: "Watch box", classification: "SECRET" },
+      ]);
+      for (const x of [base, secret, other]) x.provider.destroy();
+    } finally {
+      await cleared.destroy();
+    }
   });
 
   it("re-checks access on every renewed token", async () => {

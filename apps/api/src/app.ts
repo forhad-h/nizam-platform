@@ -1,7 +1,22 @@
 import cors from "@fastify/cors";
 import { AuthError, bearerToken, type Identity, type TokenVerifier } from "@nizam/auth";
-import { ALL_TRACK_SLICES, AuthzUnavailable, visibleTracks, type Authorizer } from "@nizam/authz";
-import { NO_ACCESS, ROOM_NAME, ROOMS, roomFor, type BBox, type FeedStatus, type Room, type RoomAccess, type TrackSnapshot } from "@nizam/core";
+import { aggregateOf, ALL_LABELLED_TRACK_SLICES, AuthzUnavailable, TrackView, type Authorizer } from "@nizam/authz";
+import {
+  levelsAbove,
+  levelSlug,
+  mapDocumentName,
+  NO_ACCESS,
+  ROOM_NAME,
+  ROOMS,
+  roomFor,
+  roomForDocument,
+  type BBox,
+  type FeedStatus,
+  type Level,
+  type Room,
+  type RoomAccess,
+  type TrackSnapshot,
+} from "@nizam/core";
 import type { TrackPoller } from "@nizam/feeds";
 import Fastify, { type FastifyInstance } from "fastify";
 
@@ -13,14 +28,24 @@ declare module "fastify" {
 }
 
 export interface TracksPayload {
-  /** Only the tracks this operator may see. */
+  /** Only the tracks this operator may see, with fields above their clearance withheld. */
   snapshot: TrackSnapshot | null;
   status: FeedStatus;
   /** The slices of the picture ("region:compartment") the operator may view. */
   scope: string[];
+  /** Aggregate classification of the tracks sent: the highest label among them. */
+  classification: Level;
 }
 
 export interface RoomEntry extends Room {
+  access: RoomAccess;
+}
+
+/** A classified layer of a room (annotations labelled above the room) that the operator may open. */
+export interface LayerEntry {
+  level: Level;
+  /** Its collab document, e.g. "map-default.secret". */
+  document: string;
   access: RoomAccess;
 }
 
@@ -41,15 +66,17 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
   const app = Fastify({ logger: opts.logger ?? false });
   await app.register(cors, { origin: opts.corsOrigins ?? ["http://localhost:3000"] });
 
-  /** The slices of the picture this operator may view. */
-  const scopeFor = async (user: Identity) => opts.authorizer.trackSlices(user, ALL_TRACK_SLICES);
-  const filtered = (snapshot: TrackSnapshot | null, scope: ReadonlySet<string>): TrackSnapshot | null =>
-    snapshot && { ...snapshot, tracks: visibleTracks(snapshot.tracks, scope) };
-  const payload = (scope: ReadonlySet<string>, snapshot = opts.poller.latest, status = opts.poller.status): TracksPayload => ({
-    snapshot: filtered(snapshot, scope),
-    status,
-    scope: [...scope],
-  });
+  /** What of the picture this operator may view: slices, and labels within them. */
+  const viewFor = async (user: Identity) => new TrackView(await opts.authorizer.trackSlices(user, ALL_LABELLED_TRACK_SLICES));
+  const payload = (view: TrackView, snapshot = opts.poller.latest, status = opts.poller.status): TracksPayload => {
+    const tracks = snapshot ? view.tracks(snapshot.tracks) : [];
+    return {
+      snapshot: snapshot && { ...snapshot, tracks },
+      status,
+      scope: view.scope,
+      classification: aggregateOf(tracks),
+    };
+  };
 
   // Open SSE streams, ended when the server shuts down.
   const streams = new Set<() => void>();
@@ -101,17 +128,30 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
   /**
    * One room and this operator's access to it, also for ad-hoc rooms. Answers
    * for rooms they may not open too (access all false), so the web app can
-   * say why.
+   * say why. Lists the room's classified layers the operator may open.
    */
   app.get<{ Params: { name: string } }>("/api/rooms/:name", async (request, reply) => {
     if (!ROOM_NAME.test(request.params.name)) return reply.code(400).send({ error: "invalid room name" });
     const room = roomFor(request.params.name);
-    const access = (await opts.authorizer.rooms(request.operator!, [room])).get(room.name)!;
+    // The room and each level above it, asked about in one go.
+    // Layers are asked about as "<room>.<level>", classified at their level.
+    const docs = [null, ...levelsAbove(room.classification)].map((layer) => ({
+      layer,
+      document: mapDocumentName(room.name, layer),
+      resource: { ...roomForDocument({ room: room.name, layer }), name: layer ? `${room.name}.${levelSlug(layer)}` : room.name },
+    }));
+    const access = await opts.authorizer.rooms(request.operator!, docs.map((d) => d.resource));
+    const roomAccess = access.get(room.name)!;
     // Don't describe a room to someone who may not open it.
-    return access.read ? { ...room, access } : { name: room.name, access: NO_ACCESS };
+    if (!roomAccess.read) return { name: room.name, access: NO_ACCESS };
+    const layers: LayerEntry[] = docs.flatMap(({ layer, document, resource }) => {
+      const a = access.get(resource.name)!;
+      return layer && a.read ? [{ level: layer, document, access: a }] : [];
+    });
+    return { ...room, access: roomAccess, layers };
   });
 
-  app.get("/api/tracks", async (request) => payload(await scopeFor(request.operator!)));
+  app.get("/api/tracks", async (request) => payload(await viewFor(request.operator!)));
 
   /**
    * Server-Sent Events: the current picture on connect, then every poll.
@@ -122,7 +162,7 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
   app.get("/api/tracks/stream", async (request, reply) => {
     // What this operator may see is fixed for the life of the stream, which
     // ends when their token does; the reconnect asks again.
-    const scope = await scopeFor(request.operator!);
+    const view = await viewFor(request.operator!);
     reply.hijack();
     const res = reply.raw;
     const origin = request.headers.origin;
@@ -136,8 +176,8 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
     });
 
     const send = (data: TracksPayload) => res.write(`event: tracks\ndata: ${JSON.stringify(data)}\n\n`);
-    send(payload(scope));
-    const unsubscribe = opts.poller.subscribe((snapshot, status) => send(payload(scope, snapshot, status)));
+    send(payload(view));
+    const unsubscribe = opts.poller.subscribe((snapshot, status) => send(payload(view, snapshot, status)));
     const heartbeat = setInterval(() => res.write(": keep-alive\n\n"), opts.heartbeatMs ?? 15_000);
     const expiry = setTimeout(() => {
       res.write("event: expired\ndata: {}\n\n");

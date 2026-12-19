@@ -99,3 +99,56 @@ test("two operators share presence, drawings and the air picture", async ({ brow
   await expect(bravo.getByRole("button", { name: "Sign in" })).toBeVisible();
   await expect(alpha.getByRole("heading", { name: "Operators (2)" })).toBeVisible();
 });
+
+test("each operator sees the map their role, clearance, region and need-to-know allow", async ({ browser }) => {
+  const url = roomUrl();
+  const supervisor = await (await browser.newContext()).newPage();
+  const viewer = await (await browser.newContext()).newPage();
+  const northern = await (await browser.newContext()).newPage();
+  await Promise.all([signIn(supervisor, url, "amira"), signIn(viewer, url, "dana"), signIn(northern, "/?room=harbor", "bilal")]);
+
+  // Amira supervises: drawing tools and the supervision panel.
+  await expect(supervisor.getByTestId("room-access")).toHaveText("Supervising");
+  await expect(supervisor.getByTestId("profile")).toContainText("Supervisor · SECRET · All regions");
+  await expect(supervisor.getByRole("toolbar", { name: "Drawing tools" })).toBeVisible();
+  await expect(supervisor.getByTestId("supervision")).toBeVisible();
+  await expect(supervisor.getByTestId("classification")).toHaveText("UNCLASSIFIED");
+
+  // Dana is a viewer: she follows the map but gets no tools, and keys do nothing.
+  await expect(viewer.getByTestId("room-access")).toHaveText("Read only");
+  await expect(viewer.getByRole("toolbar", { name: "Drawing tools" })).toHaveCount(0);
+  await expect(viewer.getByTestId("supervision")).toHaveCount(0);
+  await supervisor.keyboard.press("p");
+  await clickMap(supervisor, 0.5, 0.5);
+  await expect(viewer.getByRole("heading", { name: "Annotations (1)" })).toBeVisible();
+  await viewer.keyboard.press("p");
+  await clickMap(viewer, 0.3, 0.3);
+  await viewer.getByText("Untitled point").click();
+  await expect(viewer.getByTestId("not-editable")).toHaveText("Only Amira Haddad or a supervisor can change this.");
+  await expect(supervisor.getByRole("heading", { name: "Annotations (1)" })).toBeVisible();
+  // She covers every region and is read into air: she sees aircraft.
+  await expect(viewer.getByTestId("aircraft-count")).not.toHaveText("0");
+
+  // Bilal (CONFIDENTIAL, northern region, air only) can't open the SECRET southern maritime room...
+  await expect(northern.getByTestId("access-denied")).toBeVisible();
+  await expect(northern.getByTestId("map")).toHaveCount(0);
+  await expect(northern.getByTestId("allowed-rooms")).toContainText("Sentinel (northern air watch)");
+  await expect(northern.getByTestId("allowed-rooms")).not.toContainText("Harbor");
+  // ...but can draw in the CONFIDENTIAL northern room, seeing only northern aircraft.
+  await northern.getByRole("link", { name: "Sentinel (northern air watch)" }).click();
+  await expect(northern.getByTestId("classification")).toHaveText("CONFIDENTIAL");
+  await expect(northern.getByTestId("room-access")).toHaveText("Drawing");
+  await expect(northern.getByTestId("air-scope")).toHaveText("Strait north");
+  await expect(northern.getByTestId("supervision")).toHaveCount(0);
+
+  // The API filters the same way: Bilal's tracks are all north of 24°N.
+  const token = await northern.evaluate(() => {
+    const key = Object.keys(sessionStorage).find((k) => k.startsWith("oidc.user:"));
+    return key ? (JSON.parse(sessionStorage.getItem(key)!) as { access_token: string }).access_token : null;
+  });
+  expect(token).not.toBeNull();
+  const res = await northern.request.get("http://localhost:4000/api/tracks", { headers: { authorization: `Bearer ${token}` } });
+  const body = (await res.json()) as { snapshot: { tracks: Array<{ lat: number }> } | null; scope: string[] };
+  expect(body.scope).toEqual(["strait-north:air"]);
+  expect(body.snapshot?.tracks.every((t) => t.lat >= 24)).toBe(true);
+});

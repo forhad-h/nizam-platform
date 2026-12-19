@@ -1,270 +1,76 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/*
+ * Nizam's look: one dark theme (operations rooms are dark), expressed as the
+ * shadcn/ui design tokens so its components and Tailwind utilities share it.
+ */
+@custom-variant dark (&:is(.dark *));
+
 :root {
-  --bg: #0b1622;
-  --panel: #111f2d;
-  --panel-2: #172a3c;
+  --radius: 0.5rem;
+  --background: #0b1622;
+  --foreground: #e3ebf3;
+  --card: #111f2d;
+  --card-foreground: #e3ebf3;
+  --popover: #111f2d;
+  --popover-foreground: #e3ebf3;
+  --primary: #4cc9f0;
+  --primary-foreground: #04131c;
+  --secondary: #172a3c;
+  --secondary-foreground: #e3ebf3;
+  --muted: #172a3c;
+  --muted-foreground: #8aa0b5;
+  --accent: #1d3449;
+  --accent-foreground: #e3ebf3;
+  --destructive: #ef476f;
+  --success: #06d6a0;
+  --warning: #ffd166;
   --border: #24384c;
-  --text: #e3ebf3;
-  --muted: #8aa0b5;
-  --accent: #4cc9f0;
-  --ok: #06d6a0;
-  --warn: #ffd166;
-  --danger: #ef476f;
+  --input: #24384c;
+  --ring: #4cc9f0;
   color-scheme: dark;
 }
 
-* {
-  box-sizing: border-box;
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
-html,
-body {
-  margin: 0;
-  height: 100%;
-  background: var(--bg);
-  color: var(--text);
-  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body {
+    @apply h-full bg-background text-foreground text-sm;
+  }
 }
 
-button,
-input {
-  font: inherit;
-  color: inherit;
-}
-
-button {
-  background: var(--panel-2);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 4px 10px;
-  cursor: pointer;
-}
-
-button:hover:not(:disabled) {
-  border-color: var(--accent);
-}
-
-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-button.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #04131c;
-}
-
-button.danger {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-
-input {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 4px 8px;
-}
-
-.layout {
-  display: grid;
-  grid-template-columns: 300px 1fr;
-  height: 100vh;
-}
-
-.map {
-  position: relative;
-  height: 100%;
-}
-
-.loading {
-  display: grid;
-  place-items: center;
-  height: 100vh;
-  color: var(--muted);
-}
-
-.sidebar {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  background: var(--panel);
-  border-right: 1px solid var(--border);
-  overflow-y: auto;
-}
-
-.sidebar header,
-.sidebar section {
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--border);
-}
-
-.sidebar section.grow {
-  flex: 1;
-}
-
-.sidebar h1 {
-  margin: 0 0 6px;
-  font-size: 18px;
-  letter-spacing: 0.04em;
-}
-
-.sidebar h2 {
-  margin: 0 0 8px;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-}
-
-.sidebar ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.muted {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.badge {
-  font-size: 11px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  border: 1px solid currentColor;
-}
-
-.badge.ok {
-  color: var(--ok);
-}
-
-.badge.warn {
-  color: var(--warn);
-}
-
-.dot {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  flex: none;
-}
-
-.operators li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 3px 0;
-}
-
-.account {
-  justify-content: space-between;
-  margin-top: 8px;
-}
-
-.signin {
-  display: grid;
-  place-items: center;
-  height: 100vh;
-}
-
-.signin-card {
-  width: min(360px, 90vw);
-  padding: 24px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  display: grid;
-  gap: 12px;
-}
-
-.signin-card h1 {
-  margin: 0;
-  font-size: 20px;
-}
-
-.signin-card p {
-  margin: 0;
-}
-
-.signin-card a {
-  color: var(--accent);
-}
-
-.tools {
-  display: flex;
-  gap: 6px;
-}
-
-.draft {
-  margin-top: 8px;
-}
-
-.annotation {
-  border-radius: 6px;
-  padding: 4px 6px;
-}
-
-.annotation.selected {
-  background: var(--panel-2);
-}
-
-.annotation-main {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  background: none;
-  border: none;
-  padding: 2px 0;
-  text-align: left;
-}
-
-.annotation-title {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.annotation-meta {
-  padding-left: 18px;
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.tag {
-  border: 1px solid;
-  border-radius: 4px;
-  padding: 0 4px;
-  font-size: 11px;
-}
-
-.annotation-edit {
-  display: flex;
-  gap: 6px;
-  margin: 6px 0 2px 18px;
-}
-
-.annotation-edit input {
-  flex: 1;
-  min-width: 0;
-}
-
-.feed {
-  margin: 6px 0;
-}
-
-/* Other operators' cursors */
+/* Map overlays drawn by MapLibre, outside React. */
 .peer-cursor {
   pointer-events: none;
   display: flex;
@@ -293,8 +99,8 @@ input {
 }
 
 .track-popup .maplibregl-popup-content {
-  background: var(--panel);
-  color: var(--text);
+  background: var(--card);
+  color: var(--foreground);
   border: 1px solid var(--border);
 }
 
@@ -307,9 +113,5 @@ input {
 }
 
 .track-popup dt {
-  color: var(--muted);
-}
-
-.track-popup dd {
-  margin: 0;
+  color: var(--muted-foreground);
 }

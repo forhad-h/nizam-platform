@@ -6,7 +6,12 @@ import { z } from "zod";
 import { apiUrl } from "./config";
 import { createSseParser } from "./sse";
 
-const payloadSchema = z.object({ snapshot: trackSnapshotSchema.nullable(), status: feedStatusSchema });
+const payloadSchema = z.object({
+  snapshot: trackSnapshotSchema.nullable(),
+  status: feedStatusSchema,
+  /** Slices of the picture ("region:compartment") the policies let this operator see; the API sends only those tracks. */
+  scope: z.array(z.string()).default([]),
+});
 
 export interface TrackFeed {
   snapshot: TrackSnapshot | null;
@@ -14,9 +19,13 @@ export interface TrackFeed {
   /** Whether the browser's stream to our API is up (separate from the upstream feed). */
   connected: boolean;
   region: BBox | null;
+  /** What the operator may see of the picture, e.g. ["strait-north:air"]. */
+  scope: string[];
 }
 
 class Unauthorized extends Error {}
+
+const sameScope = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /**
  * Subscribes to the API's Server-Sent Events stream of aircraft tracks.
@@ -25,7 +34,7 @@ class Unauthorized extends Error {}
  * reconnect at once with a renewed one, and back off on other failures.
  */
 export function useTracks(getAccessToken: () => Promise<string>): TrackFeed {
-  const [feed, setFeed] = useState<TrackFeed>({ snapshot: null, status: null, connected: false, region: null });
+  const [feed, setFeed] = useState<TrackFeed>({ snapshot: null, status: null, connected: false, region: null, scope: [] });
 
   useEffect(() => {
     const base = apiUrl();
@@ -71,8 +80,9 @@ export function useTracks(getAccessToken: () => Promise<string>): TrackFeed {
                 ...f,
                 connected: true,
                 status: parsed.data.status,
+                scope: parsed.data.scope,
                 // Keep the last good picture while the upstream is rate limited or down.
-                snapshot: parsed.data.snapshot ?? f.snapshot,
+                snapshot: parsed.data.snapshot ?? (sameScope(f.scope, parsed.data.scope) ? f.snapshot : null),
               }));
             }
           }

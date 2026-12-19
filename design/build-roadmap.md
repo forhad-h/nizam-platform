@@ -23,7 +23,7 @@ Status key: ✅ done · 🚧 in progress · ⬜ not started
 | Kafka + Flink from the start | **In-process poller now**, NATS JetStream or Kafka in Plan 07 | No point running a broker for one feed. The broker arrives with the al-Idrisi integration, where it carries real volume. |
 | Redis for presence | **Yjs awareness** through Hocuspocus | Presence already rides the collaboration socket. Redis comes in when the collab server scales horizontally (Plan 18). |
 | TimescaleDB in the base schema | **Plain PostGIS now**, TimescaleDB in Plan 06 | Nothing stores time series until track history lands. |
-| shadcn/ui + Tailwind | **Plain CSS** for the slice | Keeps the first PR small; the design system lands with role-based UI composition (Plan 05). |
+| shadcn/ui + Tailwind | **Plain CSS** for the first slice, shadcn/ui + Tailwind CSS v4 from Plan 05 | Kept the first PR small; the design system arrived with role-based UI composition. shadcn components live in `apps/web/src/components/ui`. |
 | `tracks` table declares `classification` twice | Fixed when the table is created (Plan 06) | The second column becomes `security_label`; `classification` stays the track's identity class (e.g. "fighter"). |
 
 ## Plans
@@ -47,8 +47,8 @@ WebRTC rooms per map using an open-source SFU (LiveKit), signalled through the A
 
 ### Phase 2: Role-based views
 
-**⬜ 05. Authorization with Cerbos**
-Cerbos PDP in Compose. Policies for operator roles, clearance, region and need-to-know. Room access (read, draw, admin) checked on connect; API responses filtered by policy. Dynamic UI composition per role; introduce shadcn/ui + Tailwind here.
+**✅ 05. Authorization with Cerbos**
+Cerbos PDP in Compose, with policies in `infra/cerbos/policies` and policy tests (`pnpm policies:test`, run in CI). Operators carry a role (viewer, operator, supervisor), a clearance, regions and need-to-know compartments as Keycloak attributes mapped into their access tokens; rooms have a classification, a region and compartments (`packages/core/src/access.ts`; unknown room names are open and unclassified). `packages/authz` asks Cerbos and fails closed. Hocuspocus checks room access (read, draw, admin) on connect and on every renewed token: no read means refused, no draw means a read-only connection, and the server undoes changes to other operators' annotations unless the operator is a room admin (supervisor), and stamps every new annotation with its real author. The API filters the live picture by region and compartment and lists the rooms each operator may open. The web app asks before connecting, shows a "no access" screen with the rooms they can open, and composes the sidebar per role (no tools for viewers, supervision for supervisors, the air picture only with need-to-know for it), on shadcn/ui + Tailwind.
 
 **⬜ 06. Classification and the track store**
 Security labels (UNCLASS, FOUO, CONFIDENTIAL, SECRET) on annotations and tracks; field-level redaction; Bell-LaPadula "no read up" and aggregate classification (the highest label touched). PostGIS `tracks` and TimescaleDB `track_observations` tables from the README schema (with the duplicate column fixed), track history trails, and two more feeds behind `TrackSource`: AIS (AISStream) and USGS earthquakes.

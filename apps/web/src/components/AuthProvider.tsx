@@ -3,7 +3,9 @@
 import { operatorFor, type Operator } from "@nizam/core";
 import type { User } from "oidc-client-ts";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { currentPath, isUsable, userManager, type SignInState } from "@/lib/auth";
+import { Loading, NoticeCard } from "./Screen";
 
 export type AuthStatus = "loading" | "signed-out" | "expired" | "signed-in";
 
@@ -167,31 +169,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 export function RequireOperator({ children }: { children: ReactNode }) {
   const { status, signIn } = useAuth();
   const [busy, setBusy] = useState(false);
-  if (status === "loading") return <div className="loading">Checking your session…</div>;
+  if (status === "loading") return <Loading>Checking your session…</Loading>;
   if (status === "signed-in") return <>{children}</>;
   return (
-    <main className="signin">
-      <div className="signin-card">
-        <h1>
-          Nizam <span className="muted">operational map</span>
-        </h1>
-        {status === "expired" ? (
-          <p role="alert">Your session has ended. Sign in again to rejoin the map.</p>
+    <NoticeCard
+      title={
+        <>
+          Nizam <span className="text-muted-foreground text-sm font-normal">operational map</span>
+        </>
+      }
+      description={
+        status === "expired" ? (
+          <span role="alert">Your session has ended. Sign in again to rejoin the map.</span>
         ) : (
-          <p className="muted">Sign in with your operator account to join the shared map.</p>
-        )}
-        <button
-          type="button"
-          className="active"
-          disabled={busy}
-          onClick={() => {
-            setBusy(true);
-            signIn().catch(() => setBusy(false));
-          }}
-        >
-          {busy ? "Redirecting…" : "Sign in"}
-        </button>
-      </div>
-    </main>
+          "Sign in with your operator account to join the shared map."
+        )
+      }
+    >
+      <Button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          signIn().catch(() => setBusy(false));
+        }}
+      >
+        {busy ? "Redirecting…" : "Sign in"}
+      </Button>
+    </NoticeCard>
   );
 }

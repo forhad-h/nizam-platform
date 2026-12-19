@@ -3,11 +3,14 @@
 import {
   addAnnotation,
   annotationsToFeatureCollection,
+  canEditAnnotation,
+  getAnnotationsMap,
   removeAnnotation,
   tracksToFeatureCollection,
   updateAnnotation,
   type LngLat,
   type Operator,
+  type RoomAccess,
   type Track,
 } from "@nizam/core";
 import {
@@ -26,9 +29,13 @@ import { aircraftIcon, altitudeColor, formatAltitude, formatSpeed } from "@/lib/
 import { DEFAULT_BOUNDS, OFFLINE_STYLE, WORKER_URL, mapStyle } from "@/lib/config";
 import { addVertex, canFinish, draftPreview, startDraft, undoVertex, type Draft } from "@/lib/draft";
 import { offlineStyle } from "@/lib/offline-style";
+import { classificationLabel, roleLabel, type Me, type RoomInfo } from "@/lib/access";
+import { useAccess } from "@/lib/useAccess";
 import { useCollab } from "@/lib/useCollab";
 import { useTracks } from "@/lib/useTracks";
+import { Button } from "@/components/ui/button";
 import { useAuth } from "./AuthProvider";
+import { Loading, NoticeCard } from "./Screen";
 import { Sidebar, type Mode } from "./Sidebar";
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -135,7 +142,56 @@ function trackPopupHtml(t: Track): string {
     </dl>`;
 }
 
+/**
+ * Asks the policies what this operator may do in the room before anything
+ * connects: no read access, no map. The collab server and the API enforce the
+ * same decisions; this decides what to show.
+ */
 export default function OperationalMap({ room }: { room: string }) {
+  const auth = useAuth();
+  const access = useAccess(room, auth.getAccessToken, auth.onTokenRenewed);
+
+  if (access.status === "loading") return <Loading>Checking your access to room {room}…</Loading>;
+  if (access.status === "error" || !access.me || !access.room) {
+    return (
+      <NoticeCard title="Can't check your access" description={access.error ?? "The API didn't answer."}>
+        <p className="text-muted-foreground text-sm">Trying again every few seconds.</p>
+        <Button variant="secondary" onClick={() => void auth.signOut()}>
+          Sign out
+        </Button>
+      </NoticeCard>
+    );
+  }
+  if (!access.access.read) {
+    return (
+      <div data-testid="access-denied">
+        <NoticeCard
+          title={`You can't open room ${room}`}
+          description={`Your role (${roleLabel(access.me.roles)}), clearance (${classificationLabel(access.me.clearance)}), regions or need-to-know don't cover it.`}
+        >
+          {access.rooms.length > 0 ? (
+            <ul className="grid gap-1.5" data-testid="allowed-rooms">
+              {access.rooms.map((r) => (
+                <li key={r.name}>
+                  <a className="text-primary underline-offset-4 hover:underline" href={`/?room=${encodeURIComponent(r.name)}`}>
+                    {r.title ?? r.name}
+                  </a>{" "}
+                  <span className="text-muted-foreground text-xs">{classificationLabel(r.classification)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <Button variant="secondary" onClick={() => void auth.signOut()}>
+            Sign out
+          </Button>
+        </NoticeCard>
+      </div>
+    );
+  }
+  return <MapView room={room} me={access.me} roomInfo={access.room} rooms={access.rooms} access={access.access} />;
+}
+
+function MapView({ room, me, roomInfo, rooms, access }: { room: string; me: Me; roomInfo: RoomInfo; rooms: RoomInfo[]; access: RoomAccess }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const auth = useAuth();
@@ -156,24 +212,34 @@ export default function OperationalMap({ room }: { room: string }) {
   const activeSelection = selectedId && collab.annotations.some((a) => a.id === selectedId) ? selectedId : null;
 
   // Latest values for the map's event handlers, which are bound once.
-  const live = useRef({ mode, draft, collab, operator, feed, pointer: null as LngLat | null });
+  const live = useRef({ mode, draft, collab, operator, feed, access, selectedId: activeSelection, pointer: null as LngLat | null });
   useLayoutEffect(() => {
-    live.current = { ...live.current, mode, draft, collab, operator, feed };
+    live.current = { ...live.current, mode, draft, collab, operator, feed, access, selectedId: activeSelection };
   });
+
+  /** Whether this operator may change an annotation (the collab server undoes it otherwise). */
+  const mayEdit = useCallback((id: string | null) => {
+    const { collab, access, operator } = live.current;
+    const a = id ? collab.annotations.find((x) => x.id === id) : undefined;
+    return !!a && canEditAnnotation(access, operator.id, a);
+  }, []);
 
   const commitDraft = useCallback((d: Draft | null) => {
     const { collab, operator } = live.current;
     if (!d || !canFinish(d)) return;
+    if (!live.current.access.draw) return;
     addAnnotation(collab.doc, {
       kind: d.kind,
       coordinates: d.vertices,
       color: operator.color,
       createdBy: operator.name,
+      createdById: operator.id,
     });
     setDraft(d.kind === "point" ? null : startDraft(d.kind));
   }, []);
 
   const changeMode = useCallback((next: Mode) => {
+    if (next !== "select" && !live.current.access.draw) return;
     setMode(next);
     setDraft(next === "select" ? null : startDraft(next));
   }, []);
@@ -185,12 +251,28 @@ export default function OperationalMap({ room }: { room: string }) {
 
   const deleteSelected = useCallback(() => {
     const doc = live.current.collab.doc;
-    setSelectedId((id) => {
-      if (id) removeAnnotation(doc, id);
-      return null;
-    });
+    const id = live.current.selectedId;
+    if (!id || !mayEdit(id)) return;
+    removeAnnotation(doc, id);
+    setSelectedId(null);
     live.current.collab.setSelection(null);
-  }, []);
+  }, [mayEdit]);
+
+  // Supervisors only: everything off the map, in one change.
+  const clearAll = useCallback(() => {
+    const { collab, access } = live.current;
+    if (!access.admin) return;
+    const map = getAnnotationsMap(collab.doc);
+    collab.doc.transact(() => {
+      for (const id of [...map.keys()]) map.delete(id);
+    });
+    select(null);
+  }, [select]);
+
+  // If a renewed token takes drawing rights away, put the tools down.
+  useEffect(() => {
+    if (!access.draw) changeMode("select");
+  }, [access.draw, changeMode]);
 
   // Create the map once.
   useEffect(() => {
@@ -386,11 +468,13 @@ export default function OperationalMap({ room }: { room: string }) {
   }, []);
 
   return (
-    <div className="layout">
+    <div className="grid h-screen grid-cols-[300px_1fr]" data-room={room}>
       <Sidebar
-        room={room}
+        room={roomInfo}
+        rooms={rooms}
+        access={access}
+        me={me}
         operator={operator}
-        username={auth.username}
         onSignOut={() => void auth.signOut()}
         collab={collab}
         feed={feed}
@@ -406,11 +490,14 @@ export default function OperationalMap({ room }: { room: string }) {
           if (id) flyTo(id);
         }}
         onDelete={deleteSelected}
-        onLabel={(id, label) => updateAnnotation(collab.doc, id, { label })}
+        onLabel={(id, label) => {
+          if (mayEdit(id)) updateAnnotation(collab.doc, id, { label });
+        }}
+        onClearAll={clearAll}
         showAircraft={showAircraft}
         onToggleAircraft={setShowAircraft}
       />
-      <div ref={containerRef} className="map" data-testid="map" />
+      <div ref={containerRef} className="relative h-full" data-testid="map" />
     </div>
   );
 }

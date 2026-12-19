@@ -22,11 +22,16 @@ interface Orbit {
   phase: number;
   clockwise: boolean;
   altitudeM: number;
+  /** Marked SECRET by the source (a sensitive mission), as an upstream system would. */
+  secret: boolean;
 }
 
 /**
  * Synthetic aircraft flying circular orbits inside the bbox. Used for offline
  * and air-gapped development, demos and tests; no network needed.
+ *
+ * Every fourth aircraft comes marked SECRET, so the picture exercises "no
+ * read up"; the classification guide (@nizam/core) adds the field labels.
  */
 export class SyntheticSource implements TrackSource {
   readonly id = "synthetic";
@@ -46,6 +51,7 @@ export class SyntheticSource implements TrackSource {
       phase: rand() * Math.PI * 2,
       clockwise: rand() > 0.5,
       altitudeM: Math.round(1000 + rand() * 11000),
+      secret: i % 4 === 3,
     }));
   }
 
@@ -81,6 +87,7 @@ export class SyntheticSource implements TrackSource {
         verticalRateMps: 0,
         onGround: false,
         lastContact: Math.floor(t),
+        ...(o.secret ? { classification: "SECRET" as const } : {}),
       };
     });
     return { source: this.id, fetchedAt: nowMs, tracks };

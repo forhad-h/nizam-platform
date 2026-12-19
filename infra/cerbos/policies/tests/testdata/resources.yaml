@@ -28,3 +28,21 @@ resources:
     kind: track
     id: strait-south:maritime
     attr: { classification: UNCLASSIFIED, region: strait-south, compartments: [maritime] }
+  # Labelled slices (Plan 06): the same region and compartment at other labels.
+  north_air_cui:
+    kind: track
+    id: strait-north:air:CUI
+    attr: { classification: CUI, region: strait-north, compartments: [air] }
+  north_air_secret:
+    kind: track
+    id: strait-north:air:SECRET
+    attr: { classification: SECRET, region: strait-north, compartments: [air] }
+  north_air_top_secret:
+    kind: track
+    id: strait-north:air:TOP_SECRET
+    attr: { classification: TOP_SECRET, region: strait-north, compartments: [air] }
+  # A classified layer of the open room (annotations labelled SECRET).
+  default_secret_layer:
+    kind: room
+    id: default.secret
+    attr: { classification: SECRET, region: "", compartments: [] }

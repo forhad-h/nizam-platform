@@ -1,7 +1,7 @@
 import type { Identity } from "@nizam/auth";
-import { roomFor, ROOMS } from "@nizam/core";
+import { roomFor, roomForDocument, ROOMS } from "@nizam/core";
 import { describe, expect, it } from "vitest";
-import { ALL_TRACK_SLICES, AuthzUnavailable, createCerbosAuthorizer } from "./index";
+import { ALL_LABELLED_TRACK_SLICES, ALL_TRACK_SLICES, AuthzUnavailable, createCerbosAuthorizer } from "./index";
 
 /**
  * The services' questions answered by a real Cerbos PDP running the policies
@@ -58,6 +58,21 @@ describe.skipIf(!CERBOS_URL)("Cerbos authorizer (live PDP)", () => {
     expect(await view(bilal)).toEqual(["strait-north:air"]);
     expect(await view(chen)).toEqual(["strait-south:air", "strait-south:maritime"]);
     expect(await view(dana)).toEqual(["outside:air", "strait-north:air", "strait-south:air"]);
+  });
+
+  it("lets operators read labels only up to their clearance", async () => {
+    const levels = async (user: Identity) =>
+      [...(await authz.trackSlices(user, ALL_LABELLED_TRACK_SLICES))].filter((k) => k.startsWith("strait-north:air:")).map((k) => k.split(":")[2]);
+    expect(await levels(amira)).toEqual(["UNCLASSIFIED", "CUI", "CONFIDENTIAL", "SECRET"]);
+    expect(await levels(bilal)).toEqual(["UNCLASSIFIED", "CUI", "CONFIDENTIAL"]);
+    expect(await levels(dana)).toEqual(["UNCLASSIFIED"]);
+  });
+
+  it("opens a room's classified layer only to operators cleared for it", async () => {
+    const layer = { ...roomForDocument({ room: "default", layer: "SECRET" }), name: "default.secret" };
+    const table: Record<string, string> = {};
+    for (const user of [amira, bilal, chen, dana]) table[user.username] = actions((await authz.rooms(user, [layer])).get("default.secret"));
+    expect(table).toEqual({ amira: "read,draw,admin", bilal: "none", chen: "read,draw", dana: "none" });
   });
 
   it("fails closed when the PDP can't be reached", async () => {

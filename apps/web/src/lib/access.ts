@@ -1,4 +1,4 @@
-import { isClearance, ROOM_ACTIONS, REGIONS, type RoomAccess } from "@nizam/core";
+import { isClearance, levelSchema, ROOM_ACTIONS, REGIONS, type RoomAccess } from "@nizam/core";
 import { classificationBanner } from "bayt-al-hikma/classification";
 import { z } from "zod";
 
@@ -16,6 +16,15 @@ export type Me = z.infer<typeof meSchema>;
 
 const accessSchema = z.object(Object.fromEntries(ROOM_ACTIONS.map((a) => [a, z.boolean()])) as Record<keyof RoomAccess, z.ZodBoolean>);
 
+/** A classified layer of the room the operator may open (annotations labelled above the room). */
+export const layerInfoSchema = z.object({
+  level: levelSchema,
+  /** Its collab document, e.g. "map-default.secret". */
+  document: z.string(),
+  access: accessSchema,
+});
+export type LayerInfo = z.infer<typeof layerInfoSchema>;
+
 /** GET /api/rooms/:name. Rooms the operator may not open come back with only a name. */
 export const roomInfoSchema = z.object({
   name: z.string(),
@@ -24,6 +33,7 @@ export const roomInfoSchema = z.object({
   region: z.string().optional(),
   compartments: z.array(z.string()).optional(),
   access: accessSchema,
+  layers: z.array(layerInfoSchema).optional(),
 });
 export type RoomInfo = z.infer<typeof roomInfoSchema>;
 

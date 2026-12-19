@@ -4,10 +4,14 @@ import {
   addAnnotation,
   annotationsToFeatureCollection,
   canEditAnnotation,
-  getAnnotationsMap,
+  highest,
+  levelLabel,
+  portion,
   removeAnnotation,
   tracksToFeatureCollection,
   updateAnnotation,
+  type LabelledTrackField,
+  type Level,
   type LngLat,
   type Operator,
   type RoomAccess,
@@ -30,7 +34,8 @@ import { aircraftIcon, altitudeColor } from "@/lib/aircraft";
 import { DEFAULT_BOUNDS, OFFLINE_STYLE, WORKER_URL, mapStyle } from "@/lib/config";
 import { addVertex, canFinish, draftPreview, startDraft, undoVertex, type Draft } from "@/lib/draft";
 import { offlineStyle } from "@/lib/offline-style";
-import { classificationLabel, roleLabel, type Me, type RoomInfo } from "@/lib/access";
+import { classificationLabel, roleLabel, type LayerInfo, type Me, type RoomInfo } from "@/lib/access";
+import { drawableLevels, roomLevel } from "@/lib/layers";
 import { useAccess } from "@/lib/useAccess";
 import { useCollab } from "@/lib/useCollab";
 import { useTracks } from "@/lib/useTracks";
@@ -131,16 +136,24 @@ function cursorElement(name: string, color: string): HTMLElement {
   return el;
 }
 
+/** What the operator sees in place of a field labelled above their clearance. */
+const WITHHELD = `<span class="withheld" data-testid="withheld">withheld</span>`;
+
 function trackPopupHtml(t: Track): string {
   const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-  return `<strong>${esc(t.callsign ?? t.id.toUpperCase())}</strong>
+  const withheld = (field: LabelledTrackField) => t.redacted?.includes(field) ?? false;
+  const level: Level = t.classification ?? "UNCLASSIFIED";
+  return `<strong>${portion(level)} ${esc(t.callsign ?? t.id.toUpperCase())}</strong>
     <dl>
       <dt>ICAO24</dt><dd>${esc(t.id)}</dd>
-      <dt>Altitude</dt><dd>${formatAltitude(t.altitudeM)}</dd>
-      <dt>Speed</dt><dd>${formatSpeed(t.velocityMps)}</dd>
-      <dt>Heading</dt><dd>${formatHeading(t.headingDeg)}</dd>
-      ${t.country ? `<dt>Origin</dt><dd>${esc(t.country)}</dd>` : ""}
-    </dl>`;
+      <dt>Callsign</dt><dd>${withheld("callsign") ? WITHHELD : esc(t.callsign ?? "n/a")}</dd>
+      <dt>Altitude</dt><dd>${withheld("altitudeM") ? WITHHELD : formatAltitude(t.altitudeM)}</dd>
+      <dt>Speed</dt><dd>${withheld("velocityMps") ? WITHHELD : formatSpeed(t.velocityMps)}</dd>
+      <dt>Heading</dt><dd>${withheld("headingDeg") ? WITHHELD : formatHeading(t.headingDeg)}</dd>
+      ${withheld("country") ? `<dt>Origin</dt><dd>${WITHHELD}</dd>` : t.country ? `<dt>Origin</dt><dd>${esc(t.country)}</dd>` : ""}
+      <dt>Marking</dt><dd>${levelLabel(level)}</dd>
+    </dl>
+    ${t.redacted?.length ? `<p class="withheld-note">Some details are above your clearance.</p>` : ""}`;
 }
 
 /**
@@ -189,10 +202,24 @@ export default function OperationalMap({ room }: { room: string }) {
       </div>
     );
   }
-  return <MapView room={room} me={access.me} roomInfo={access.room} rooms={access.rooms} access={access.access} />;
+  return <MapView room={room} me={access.me} roomInfo={access.room} rooms={access.rooms} access={access.access} layers={access.layers} />;
 }
 
-function MapView({ room, me, roomInfo, rooms, access }: { room: string; me: Me; roomInfo: RoomInfo; rooms: RoomInfo[]; access: RoomAccess }) {
+function MapView({
+  room,
+  me,
+  roomInfo,
+  rooms,
+  access,
+  layers,
+}: {
+  room: string;
+  me: Me;
+  roomInfo: RoomInfo;
+  rooms: RoomInfo[];
+  access: RoomAccess;
+  layers: LayerInfo[];
+}) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const auth = useAuth();
@@ -206,41 +233,57 @@ function MapView({ room, me, roomInfo, rooms, access }: { room: string; me: Me; 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showAircraft, setShowAircraft] = useState(true);
 
-  const collab = useCollab(room, operator, auth);
+  const level = roomLevel(roomInfo.classification);
+  const collab = useCollab(room, level, access, layers, operator, auth);
   const feed = useTracks(auth.getAccessToken);
+
+  // The labels this operator may draw at here, and the one new annotations get.
+  // It starts at the room's own level: marking too high is the safe mistake.
+  const drawable = drawableLevels(level, access, layers);
+  const [markAs, setMarkAs] = useState<Level>(level);
+  const marking: Level | null = drawable.includes(markAs) ? markAs : (drawable.at(-1) ?? null);
+  const canDraw = drawable.length > 0;
+
+  // What's on screen, and so the classification across the top: the highest
+  // label among the annotations shown, the aircraft shown and the room itself.
+  const aircraftShown = showAircraft && (feed.snapshot?.tracks.length ?? 0) > 0;
+  const onScreen = highest(level, ...collab.annotations.map((a) => a.classification), aircraftShown ? feed.classification : null);
 
   // A selection disappears if someone else deletes the annotation.
   const activeSelection = selectedId && collab.annotations.some((a) => a.id === selectedId) ? selectedId : null;
 
   // Latest values for the map's event handlers, which are bound once.
-  const live = useRef({ mode, draft, collab, operator, feed, access, selectedId: activeSelection, pointer: null as LngLat | null });
+  const live = useRef({ mode, draft, collab, operator, feed, canDraw, marking, selectedId: activeSelection, pointer: null as LngLat | null });
   useLayoutEffect(() => {
-    live.current = { ...live.current, mode, draft, collab, operator, feed, access, selectedId: activeSelection };
+    live.current = { ...live.current, mode, draft, collab, operator, feed, canDraw, marking, selectedId: activeSelection };
   });
 
   /** Whether this operator may change an annotation (the collab server undoes it otherwise). */
   const mayEdit = useCallback((id: string | null) => {
-    const { collab, access, operator } = live.current;
+    const { collab, operator } = live.current;
     const a = id ? collab.annotations.find((x) => x.id === id) : undefined;
-    return !!a && canEditAnnotation(access, operator.id, a);
+    return !!a && canEditAnnotation(collab.accessOf(a), operator.id, a);
   }, []);
 
   const commitDraft = useCallback((d: Draft | null) => {
-    const { collab, operator } = live.current;
-    if (!d || !canFinish(d)) return;
-    if (!live.current.access.draw) return;
-    addAnnotation(collab.doc, {
+    const { collab, operator, marking } = live.current;
+    if (!d || !canFinish(d) || !marking) return;
+    // Into the room's own document or the layer for its label.
+    const target = collab.docForLevel(marking);
+    if (!target) return;
+    addAnnotation(target, {
       kind: d.kind,
       coordinates: d.vertices,
       color: operator.color,
       createdBy: operator.name,
       createdById: operator.id,
+      classification: marking,
     });
     setDraft(d.kind === "point" ? null : startDraft(d.kind));
   }, []);
 
   const changeMode = useCallback((next: Mode) => {
-    if (next !== "select" && !live.current.access.draw) return;
+    if (next !== "select" && !live.current.canDraw) return;
     setMode(next);
     setDraft(next === "select" ? null : startDraft(next));
   }, []);
@@ -251,29 +294,28 @@ function MapView({ room, me, roomInfo, rooms, access }: { room: string; me: Me; 
   }, []);
 
   const deleteSelected = useCallback(() => {
-    const doc = live.current.collab.doc;
     const id = live.current.selectedId;
-    if (!id || !mayEdit(id)) return;
+    const doc = id ? live.current.collab.docOf(id) : null;
+    if (!id || !doc || !mayEdit(id)) return;
     removeAnnotation(doc, id);
     setSelectedId(null);
     live.current.collab.setSelection(null);
   }, [mayEdit]);
 
-  // Supervisors only: everything off the map, in one change.
+  // Supervisors only: everything they administer off the map (the room and its layers they're cleared for).
   const clearAll = useCallback(() => {
-    const { collab, access } = live.current;
-    if (!access.admin) return;
-    const map = getAnnotationsMap(collab.doc);
-    collab.doc.transact(() => {
-      for (const id of [...map.keys()]) map.delete(id);
-    });
+    const { collab } = live.current;
+    for (const a of collab.annotations) {
+      const doc = collab.docOf(a.id);
+      if (doc && collab.accessOf(a).admin) removeAnnotation(doc, a.id);
+    }
     select(null);
   }, [select]);
 
   // If a renewed token takes drawing rights away, put the tools down.
   useEffect(() => {
-    if (!access.draw) changeMode("select");
-  }, [access.draw, changeMode]);
+    if (!canDraw) changeMode("select");
+  }, [canDraw, changeMode]);
 
   // Create the map once.
   useEffect(() => {
@@ -492,8 +534,17 @@ function MapView({ room, me, roomInfo, rooms, access }: { room: string; me: Me; 
         }}
         onDelete={deleteSelected}
         onLabel={(id, label) => {
-          if (mayEdit(id)) updateAnnotation(collab.doc, id, { label });
+          const doc = collab.docOf(id);
+          if (doc && mayEdit(id)) updateAnnotation(doc, id, { label });
         }}
+        onRelabel={(id, classification) => {
+          const doc = collab.docOf(id);
+          if (doc && mayEdit(id)) updateAnnotation(doc, id, { classification });
+        }}
+        drawable={drawable}
+        marking={marking}
+        onMarking={setMarkAs}
+        onScreen={onScreen}
         onClearAll={clearAll}
         showAircraft={showAircraft}
         onToggleAircraft={setShowAircraft}

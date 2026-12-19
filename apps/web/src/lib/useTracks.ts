@@ -1,6 +1,6 @@
 "use client";
 
-import { bboxSchema, feedStatusSchema, trackSnapshotSchema, type BBox, type FeedStatus, type TrackSnapshot } from "@nizam/core";
+import { bboxSchema, feedStatusSchema, levelSchema, trackSnapshotSchema, type BBox, type FeedStatus, type Level, type TrackSnapshot } from "@nizam/core";
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { apiUrl } from "./config";
@@ -11,6 +11,8 @@ const payloadSchema = z.object({
   status: feedStatusSchema,
   /** Slices of the picture ("region:compartment") the policies let this operator see; the API sends only those tracks. */
   scope: z.array(z.string()).default([]),
+  /** Aggregate classification of the tracks sent (Plan 06). */
+  classification: levelSchema.default("UNCLASSIFIED"),
 });
 
 export interface TrackFeed {
@@ -21,6 +23,8 @@ export interface TrackFeed {
   region: BBox | null;
   /** What the operator may see of the picture, e.g. ["strait-north:air"]. */
   scope: string[];
+  /** The highest label among the tracks received. */
+  classification: Level;
 }
 
 class Unauthorized extends Error {}
@@ -34,7 +38,14 @@ const sameScope = (a: readonly string[], b: readonly string[]) => a.length === b
  * reconnect at once with a renewed one, and back off on other failures.
  */
 export function useTracks(getAccessToken: () => Promise<string>): TrackFeed {
-  const [feed, setFeed] = useState<TrackFeed>({ snapshot: null, status: null, connected: false, region: null, scope: [] });
+  const [feed, setFeed] = useState<TrackFeed>({
+    snapshot: null,
+    status: null,
+    connected: false,
+    region: null,
+    scope: [],
+    classification: "UNCLASSIFIED",
+  });
 
   useEffect(() => {
     const base = apiUrl();
@@ -76,14 +87,18 @@ export function useTracks(getAccessToken: () => Promise<string>): TrackFeed {
               if (e.event !== "tracks") continue;
               const parsed = payloadSchema.safeParse(JSON.parse(e.data));
               if (!parsed.success) continue;
-              setFeed((f) => ({
-                ...f,
-                connected: true,
-                status: parsed.data.status,
-                scope: parsed.data.scope,
-                // Keep the last good picture while the upstream is rate limited or down.
-                snapshot: parsed.data.snapshot ?? (sameScope(f.scope, parsed.data.scope) ? f.snapshot : null),
-              }));
+              setFeed((f) => {
+                // Keep the last good picture (and its marking) while the upstream is rate limited or down.
+                const kept = !parsed.data.snapshot && sameScope(f.scope, parsed.data.scope);
+                return {
+                  ...f,
+                  connected: true,
+                  status: parsed.data.status,
+                  scope: parsed.data.scope,
+                  snapshot: parsed.data.snapshot ?? (kept ? f.snapshot : null),
+                  classification: kept ? f.classification : parsed.data.classification,
+                };
+              });
             }
           }
           // Stream ended (token expired or API restarting): reconnect straight away.

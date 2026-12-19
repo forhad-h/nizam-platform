@@ -1,6 +1,7 @@
 # The live air (and later maritime) picture. The API asks about one slice at a
-# time, a region and a feed's compartment, and shows an operator only the
-# tracks in slices they may view.
+# time: a region, a feed's compartment and a security label. It shows an
+# operator only tracks in slices they may view, and withholds any field whose
+# label they may not view (field-level redaction, Plan 06).
 
 apiVersion: api.cerbos.dev/v1
 resourcePolicy:

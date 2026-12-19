@@ -6,7 +6,7 @@
 #   regions     regions they cover, or ["*"] for all of them
 #   needToKnow  compartments they are read into, e.g. ["air", "maritime"]
 # Resource attributes:
-#   classification  the lowest clearance that may see it
+#   classification  its security label: the lowest clearance that may see it
 #   region          where it is ("" when it isn't tied to a region)
 #   compartments    every compartment needed to see it
 apiVersion: api.cerbos.dev/v1

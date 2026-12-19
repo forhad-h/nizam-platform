@@ -1,4 +1,5 @@
 import { AUDIENCES, createTokenVerifier, issuerFromEnv } from "@nizam/auth";
+import { cerbosUrlFromEnv, createCerbosAuthorizer } from "@nizam/authz";
 import { createPool, migrate } from "@nizam/db";
 import { createCollabServer } from "./server";
 
@@ -14,14 +15,17 @@ await migrate(pool);
 
 const verifier = createTokenVerifier({ issuer: issuerFromEnv(), audience: AUDIENCES.collab });
 
+const authorizer = createCerbosAuthorizer({ url: cerbosUrlFromEnv() });
+
 const server = createCollabServer({
   pool,
   verifier,
+  authorizer,
   port: Number(process.env.COLLAB_PORT ?? 1234),
   stopOnSignals: false,
 });
 await server.listen();
-console.log(`[collab] accepting operator tokens from ${verifier.issuer}`);
+console.log(`[collab] accepting operator tokens from ${verifier.issuer}; room access from Cerbos at ${authorizer.url}`);
 
 // Flush pending document writes to Postgres before closing the pool.
 const shutdown = async () => {

@@ -1,4 +1,5 @@
 import { AUDIENCES, createTokenVerifier, issuerFromEnv } from "@nizam/auth";
+import { cerbosUrlFromEnv, createCerbosAuthorizer } from "@nizam/authz";
 import { TrackPoller } from "@nizam/feeds";
 import { buildApi } from "./app";
 import { loadConfig } from "./config";
@@ -19,10 +20,11 @@ const poller = new TrackPoller({
 });
 
 const verifier = createTokenVerifier({ issuer: issuerFromEnv(), audience: AUDIENCES.api });
-const app = await buildApi({ poller, bbox: config.bbox, corsOrigins: config.corsOrigins, verifier, logger: true });
+const authorizer = createCerbosAuthorizer({ url: cerbosUrlFromEnv() });
+const app = await buildApi({ poller, bbox: config.bbox, corsOrigins: config.corsOrigins, verifier, authorizer, logger: true });
 poller.start();
 await app.listen({ port: config.port, host: config.host });
-app.log.info(`accepting operator tokens from ${verifier.issuer}`);
+app.log.info(`accepting operator tokens from ${verifier.issuer}; access decisions from Cerbos at ${authorizer.url}`);
 app.log.info(`polling ${config.source.id} every ${config.pollIntervalMs / 1000}s for bbox ${JSON.stringify(config.bbox)}`);
 
 const shutdown = async () => {

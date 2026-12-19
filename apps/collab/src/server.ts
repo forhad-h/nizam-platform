@@ -1,8 +1,10 @@
 import { Database } from "@hocuspocus/extension-database";
 import { Server, type Connection } from "@hocuspocus/server";
 import type { Identity, TokenVerifier } from "@nizam/auth";
-import { listAnnotations, operatorFor } from "@nizam/core";
+import { roomAccess, type Authorizer } from "@nizam/authz";
+import { listAnnotations, operatorFor, roomFor, roomOfDocument, type Room, type RoomAccess } from "@nizam/core";
 import { loadDocumentState, storeDocumentState, type Pool } from "@nizam/db";
+import { applyCorrections, reviewUpdate, type Correction } from "./guard";
 
 /** Map documents are named like "map-default" or "op-sentinel-2". */
 export const DOCUMENT_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -10,15 +12,26 @@ export const DOCUMENT_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
 /** Close reason sent when an operator's token runs out without a refresh. The web app looks for it. */
 export const SESSION_EXPIRED = "Session expired";
 
+/** Close reason when an operator loses access to a room mid-session (e.g. a renewed token with fewer rights). */
+export const ACCESS_REVOKED = "Access to this room was withdrawn";
+
 /** What each authenticated connection carries. */
 export interface CollabContext {
   user: Identity;
+  room: Room;
+  /** What the policies allow this operator here, checked on connect and on every renewed token. */
+  access: RoomAccess;
 }
+
+/** Where corrections made by the server come from, so they aren't reviewed again. */
+const POLICY_ORIGIN = { source: "local", reason: "nizam-policy" } as const;
 
 export interface CollabServerOptions {
   pool: Pool;
   /** Checks operators' access tokens (Keycloak). */
   verifier: TokenVerifier;
+  /** Asks the policies (Cerbos) what each operator may do in a room. */
+  authorizer: Authorizer;
   /** How long before a token expires to ask the browser for a fresh one. */
   refreshLeadMs?: number;
   port?: number;
@@ -75,6 +88,21 @@ export function createCollabServer(opts: CollabServerOptions): Server {
       throw deny(documentName, err instanceof Error ? err.message : String(err));
     }
   };
+  /** Room access from the policies. Fails closed: no decision means no access. */
+  const authorize = async (user: Identity, documentName: string): Promise<{ room: Room; access: RoomAccess }> => {
+    const room = roomFor(roomOfDocument(documentName));
+    let access: RoomAccess;
+    try {
+      access = await roomAccess(opts.authorizer, user, room);
+    } catch (err) {
+      throw deny(documentName, err instanceof Error ? err.message : String(err));
+    }
+    if (!access.read) throw deny(documentName, `${user.username} may not open room "${room.name}"`);
+    return { room, access };
+  };
+
+  // Corrections owed for the message a connection is handling (see guard.ts).
+  const pending = new WeakMap<Connection, Correction[]>();
 
   return new Server<CollabContext>({
     name: "nizam-collab",
@@ -101,9 +129,17 @@ export function createCollabServer(opts: CollabServerOptions): Server {
       }
     },
 
-    /** Every connection must present a valid operator token. */
-    async onAuthenticate({ token, documentName }): Promise<CollabContext> {
-      return { user: await verify(token, documentName) };
+    /**
+     * Every connection must present a valid operator token, and the policies
+     * must let that operator read the room. Operators who may not draw get a
+     * read-only connection: Hocuspocus drops their document updates.
+     */
+    async onAuthenticate({ token, documentName, connectionConfig }): Promise<CollabContext> {
+      const user = await verify(token, documentName);
+      const { room, access } = await authorize(user, documentName);
+      connectionConfig.readOnly = !access.draw;
+      log(`${user.username} joined ${documentName} (${access.admin ? "admin" : access.draw ? "draw" : "read only"})`);
+      return { user, room, access };
     },
 
     async connected({ connection, context }) {
@@ -111,12 +147,41 @@ export function createCollabServer(opts: CollabServerOptions): Server {
       connection.onClose(() => clearTimers(connection));
     },
 
-    /** The browser sends a refreshed token on the open socket; the session continues. */
+    /**
+     * The browser sends a refreshed token on the open socket; the session
+     * continues with whatever the policies now allow, or ends if that's nothing.
+     */
     async onTokenSync({ token, connection, context, documentName }): Promise<CollabContext> {
       const user = await verify(token, documentName);
       if (user.sub !== context.user.sub) throw deny(documentName, "token belongs to a different operator");
+      const { room, access } = await authorize(user, documentName).catch((err: unknown) => {
+        throw { reason: ACCESS_REVOKED, code: 4403, cause: err };
+      });
+      connection.readOnly = !access.draw;
       watchExpiry(connection, user);
-      return { user };
+      return { user, room, access };
+    },
+
+    /**
+     * Before a document update applies: work out which of its changes this
+     * operator may not make (other people's annotations, unless they're a room
+     * admin). Read-only connections never get this far for updates.
+     */
+    async beforeSync({ type, payload, document, connection, context }) {
+      // y-protocols sync: 1 = SyncStep2 (catch-up), 2 = update.
+      if ((type !== 1 && type !== 2) || connection.readOnly || !context?.user) return;
+      const author = operatorFor(context.user);
+      const corrections = reviewUpdate(document, payload, author, context.access);
+      if (corrections.length > 0) pending.set(connection, corrections);
+    },
+
+    /** After it applies: put back what wasn't theirs to change. */
+    async afterHandleMessage({ connection, document, context }) {
+      const corrections = pending.get(connection);
+      if (!corrections) return;
+      pending.delete(connection);
+      const applied = applyCorrections(document, corrections, POLICY_ORIGIN);
+      if (applied > 0) log(`corrected ${applied} change(s) by ${context.user.username} on ${document.name}`);
     },
 
     /**

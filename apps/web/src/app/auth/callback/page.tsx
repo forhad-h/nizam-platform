@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Loading, NoticeCard } from "@/components/Screen";
 import { safeReturnTo, userManager, type SignInState } from "@/lib/auth";
 
 // The code can only be exchanged once; React's dev double-run of effects must share one attempt.
@@ -26,14 +27,12 @@ export default function AuthCallback() {
     );
   }, [router]);
 
-  if (!error) return <div className="loading">Signing you in…</div>;
+  if (!error) return <Loading>Signing you in…</Loading>;
   return (
-    <main className="signin">
-      <div className="signin-card">
-        <h1>Sign-in failed</h1>
-        <p role="alert">{error}</p>
-        <Link href="/">Back to the map</Link>
-      </div>
-    </main>
+    <NoticeCard title="Sign-in failed" description={<span role="alert">{error}</span>}>
+      <Link href="/" className="text-primary underline-offset-4 hover:underline">
+        Back to the map
+      </Link>
+    </NoticeCard>
   );
 }

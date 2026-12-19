@@ -1,7 +1,10 @@
 import { createTestIssuer } from "@nizam/auth/testing";
+import type { Authorizer } from "@nizam/authz";
+import { createStaticAuthorizer, createUnavailableAuthorizer } from "@nizam/authz/testing";
+import { regionOf } from "@nizam/core";
 import { SyntheticSource, TrackPoller } from "@nizam/feeds";
 import { afterEach, describe, expect, it } from "vitest";
-import { buildApi, type TracksPayload } from "./app";
+import { buildApi, type RoomEntry, type TracksPayload } from "./app";
 import { loadConfig } from "./config";
 
 const bbox = { minLat: 22, minLon: 119, maxLat: 26, maxLon: 122 };
@@ -14,9 +17,9 @@ describe("api", async () => {
     for (const c of cleanups.splice(0)) await c();
   });
 
-  async function setup() {
-    const poller = new TrackPoller({ source: new SyntheticSource(5, 1, () => 1_000), bbox, intervalMs: 60_000 });
-    const app = await buildApi({ poller, bbox, corsOrigins: ["http://localhost:3000"], verifier: issuer.verifier("nizam-api") });
+  async function setup(authorizer: Authorizer = createStaticAuthorizer(), aircraft = 5) {
+    const poller = new TrackPoller({ source: new SyntheticSource(aircraft, 1, () => 1_000), bbox, intervalMs: 60_000 });
+    const app = await buildApi({ poller, bbox, corsOrigins: ["http://localhost:3000"], verifier: issuer.verifier("nizam-api"), authorizer });
     cleanups.push(() => poller.stop(), () => app.close());
     return { poller, app };
   }
@@ -38,6 +41,9 @@ describe("api", async () => {
       username: "amira",
       name: "Amira Haddad",
       roles: ["operator"],
+      clearance: "SECRET",
+      regions: ["*"],
+      needToKnow: ["air", "maritime"],
     });
     expect((await app.inject("/health")).json()).toEqual({ status: "ok", feed: "ok" });
   });
@@ -97,6 +103,91 @@ describe("api", async () => {
     const text = await res.text(); // resolves once the server ends the stream
     expect(text).toMatch(/^event: tracks\n/);
     expect(text.trimEnd().endsWith("event: expired\ndata: {}")).toBe(true);
+  });
+});
+
+describe("api authorization", async () => {
+  const issuer = await createTestIssuer();
+  const cleanups: Array<() => Promise<void> | void> = [];
+  afterEach(async () => {
+    for (const c of cleanups.splice(0)) await c();
+  });
+  const as = async (opts?: Parameters<typeof issuer.token>[0]) => ({ authorization: `Bearer ${await issuer.token(opts)}` });
+
+  async function setup(authorizer: Authorizer = createStaticAuthorizer()) {
+    // 40 aircraft orbiting the middle of the box, so both sectors have traffic.
+    const poller = new TrackPoller({ source: new SyntheticSource(40, 1, () => 1_000), bbox, intervalMs: 60_000 });
+    const app = await buildApi({ poller, bbox, verifier: issuer.verifier("nizam-api"), authorizer });
+    cleanups.push(() => poller.stop(), () => app.close());
+    poller.start();
+    await new Promise((r) => setTimeout(r, 10));
+    return { poller, app };
+  }
+
+  it("shows each operator only the tracks in regions they cover", async () => {
+    const { app } = await setup();
+    const tracks = async (regions: string[]) =>
+      ((await app.inject({ url: "/api/tracks", headers: await as({ regions }) })).json() as TracksPayload).snapshot!.tracks;
+    const all = await tracks(["*"]);
+    const north = await tracks(["strait-north"]);
+    const south = await tracks(["strait-south"]);
+    expect(all).toHaveLength(40);
+    expect(north.length).toBeGreaterThan(0);
+    expect(south.length).toBeGreaterThan(0);
+    expect(north.length + south.length).toBe(40);
+    expect(new Set(north.map((t) => regionOf(t.lat, t.lon)))).toEqual(new Set(["strait-north"]));
+    expect(new Set(south.map((t) => regionOf(t.lat, t.lon)))).toEqual(new Set(["strait-south"]));
+    expect(await tracks([])).toEqual([]);
+  });
+
+  it("filters the live stream the same way", async () => {
+    const { app } = await setup();
+    const address = await app.listen({ port: 0, host: "127.0.0.1" });
+    const controller = new AbortController();
+    cleanups.unshift(() => controller.abort());
+    const res = await fetch(`${address}/api/tracks/stream`, { headers: await as({ regions: ["strait-north"] }), signal: controller.signal });
+    const text = new TextDecoder().decode((await res.body!.getReader().read()).value);
+    const data = JSON.parse(text.split("data: ")[1]!.trim()) as TracksPayload;
+    expect(data.scope).toEqual(["strait-north:air", "strait-north:maritime"]);
+    expect(data.snapshot!.tracks.length).toBeGreaterThan(0);
+    expect(data.snapshot!.tracks.every((t) => regionOf(t.lat, t.lon) === "strait-north")).toBe(true);
+  });
+
+  it("lists the rooms an operator may open, with their rights", async () => {
+    const { app } = await setup(
+      createStaticAuthorizer({
+        room: (user, room) => ({
+          read: room.name !== "harbor",
+          draw: user.roles.includes("operator"),
+          admin: user.roles.includes("supervisor"),
+        }),
+      }),
+    );
+    const rooms = (await app.inject({ url: "/api/rooms", headers: await as({ roles: ["operator"] }) })).json() as { rooms: RoomEntry[] };
+    expect(rooms.rooms.map((r) => [r.name, r.access])).toEqual([
+      ["default", { read: true, draw: true, admin: false }],
+      ["sentinel", { read: true, draw: true, admin: false }],
+    ]);
+
+    const one = await app.inject({ url: "/api/rooms/sentinel", headers: await as({ roles: ["viewer"] }) });
+    expect(one.json()).toMatchObject({ name: "sentinel", classification: "CONFIDENTIAL", access: { read: true, draw: false, admin: false } });
+    // An ad-hoc room is open and unclassified.
+    expect((await app.inject({ url: "/api/rooms/ops-1", headers: await as() })).json()).toMatchObject({ classification: "UNCLASSIFIED" });
+    // A room they may not open is not described.
+    expect((await app.inject({ url: "/api/rooms/harbor", headers: await as() })).json()).toEqual({
+      name: "harbor",
+      access: { read: false, draw: false, admin: false },
+    });
+    expect((await app.inject({ url: "/api/rooms/Bad_Name", headers: await as() })).statusCode).toBe(400);
+  });
+
+  it("fails closed when the policies can't be asked", async () => {
+    const { app } = await setup(createUnavailableAuthorizer());
+    for (const url of ["/api/tracks", "/api/tracks/stream", "/api/rooms", "/api/rooms/default"]) {
+      const res = await app.inject({ url, headers: await as() });
+      expect(res.statusCode, url).toBe(503);
+      expect(res.json()).toEqual({ error: "authorization service unavailable" });
+    }
   });
 });
 

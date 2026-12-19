@@ -1,0 +1,73 @@
+name: RoomAccess
+description: Who may read, draw on and administer each demo room.
+tests:
+  - name: the open room
+    input:
+      principals: [amira, bilal, chen, dana, bare, bogus, guest]
+      resources: [default_room]
+      actions: [read, draw, admin]
+    expected:
+      - principal: amira
+        resource: default_room
+        actions: { read: EFFECT_ALLOW, draw: EFFECT_ALLOW, admin: EFFECT_ALLOW }
+      - principal: bilal
+        resource: default_room
+        actions: { read: EFFECT_ALLOW, draw: EFFECT_ALLOW, admin: EFFECT_DENY }
+      - principal: chen
+        resource: default_room
+        actions: { read: EFFECT_ALLOW, draw: EFFECT_ALLOW, admin: EFFECT_DENY }
+      # Viewers follow the map but can't change it.
+      - principal: dana
+        resource: default_room
+        actions: { read: EFFECT_ALLOW, draw: EFFECT_DENY, admin: EFFECT_DENY }
+      # No clearance claim, an unknown clearance, or no Nizam role: refused.
+      - principal: bare
+        resource: default_room
+        actions: { read: EFFECT_DENY, draw: EFFECT_DENY, admin: EFFECT_DENY }
+      - principal: bogus
+        resource: default_room
+        actions: { read: EFFECT_DENY, draw: EFFECT_DENY, admin: EFFECT_DENY }
+      - principal: guest
+        resource: default_room
+        actions: { read: EFFECT_DENY, draw: EFFECT_DENY, admin: EFFECT_DENY }
+
+  - name: a CONFIDENTIAL northern air room
+    input:
+      principals: [amira, bilal, chen, dana]
+      resources: [sentinel_room]
+      actions: [read, draw, admin]
+    expected:
+      - principal: amira
+        resource: sentinel_room
+        actions: { read: EFFECT_ALLOW, draw: EFFECT_ALLOW, admin: EFFECT_ALLOW }
+      - principal: bilal
+        resource: sentinel_room
+        actions: { read: EFFECT_ALLOW, draw: EFFECT_ALLOW, admin: EFFECT_DENY }
+      # Cleared and read into air, but covers the southern region only.
+      - principal: chen
+        resource: sentinel_room
+        actions: { read: EFFECT_DENY, draw: EFFECT_DENY, admin: EFFECT_DENY }
+      # Covers every region, but only UNCLASSIFIED.
+      - principal: dana
+        resource: sentinel_room
+        actions: { read: EFFECT_DENY, draw: EFFECT_DENY, admin: EFFECT_DENY }
+
+  - name: a SECRET southern maritime room
+    input:
+      principals: [amira, bilal, chen, dana]
+      resources: [harbor_room]
+      actions: [read, draw, admin]
+    expected:
+      - principal: amira
+        resource: harbor_room
+        actions: { read: EFFECT_ALLOW, draw: EFFECT_ALLOW, admin: EFFECT_ALLOW }
+      # Wrong region, too low a clearance, and not read into maritime.
+      - principal: bilal
+        resource: harbor_room
+        actions: { read: EFFECT_DENY, draw: EFFECT_DENY, admin: EFFECT_DENY }
+      - principal: chen
+        resource: harbor_room
+        actions: { read: EFFECT_ALLOW, draw: EFFECT_ALLOW, admin: EFFECT_DENY }
+      - principal: dana
+        resource: harbor_room
+        actions: { read: EFFECT_DENY, draw: EFFECT_DENY, admin: EFFECT_DENY }

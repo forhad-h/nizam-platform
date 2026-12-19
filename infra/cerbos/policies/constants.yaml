@@ -1,0 +1,11 @@
+# What each clearance level is worth. A clearance covers its own level and
+# everything below it. Used by the checks in checks.yaml.
+apiVersion: api.cerbos.dev/v1
+exportConstants:
+  name: nizam_constants
+  definitions:
+    levels:
+      UNCLASSIFIED: 0
+      CONFIDENTIAL: 1
+      SECRET: 2
+      TOP_SECRET: 3

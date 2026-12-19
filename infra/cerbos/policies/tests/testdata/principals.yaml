@@ -1,0 +1,33 @@
+# The demo operators from infra/keycloak/nizam-realm.json, as their tokens
+# describe them, plus two who should get nothing.
+principals:
+  amira:
+    id: amira
+    roles: [operator, supervisor]
+    attr: { clearance: SECRET, regions: ["*"], needToKnow: [air, maritime] }
+  bilal:
+    id: bilal
+    roles: [operator]
+    attr: { clearance: CONFIDENTIAL, regions: [strait-north], needToKnow: [air] }
+  chen:
+    id: chen
+    roles: [operator]
+    attr: { clearance: SECRET, regions: [strait-south], needToKnow: [air, maritime] }
+  dana:
+    id: dana
+    roles: [viewer]
+    attr: { clearance: UNCLASSIFIED, regions: ["*"], needToKnow: [air] }
+  # A signed-in operator whose token carries no clearance, regions or need-to-know.
+  bare:
+    id: bare
+    roles: [operator]
+  # A clearance the policies don't know is worth nothing.
+  bogus:
+    id: bogus
+    roles: [supervisor]
+    attr: { clearance: COSMIC, regions: ["*"], needToKnow: [air, maritime] }
+  # An account with none of Nizam's roles.
+  guest:
+    id: guest
+    roles: [default-roles-nizam]
+    attr: { clearance: SECRET, regions: ["*"], needToKnow: [air, maritime] }

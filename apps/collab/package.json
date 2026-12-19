@@ -13,6 +13,7 @@
     "@hocuspocus/extension-database": "^4.11.0",
     "@hocuspocus/server": "^4.11.0",
     "@nizam/auth": "workspace:*",
+    "@nizam/authz": "workspace:*",
     "@nizam/core": "workspace:*",
     "@nizam/db": "workspace:*",
     "yjs": "^13.6.33"

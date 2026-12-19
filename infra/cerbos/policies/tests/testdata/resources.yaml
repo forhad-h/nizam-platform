@@ -1,0 +1,30 @@
+# The demo rooms from packages/core/src/rooms.ts and slices of the picture.
+resources:
+  default_room:
+    kind: room
+    id: default
+    attr: { classification: UNCLASSIFIED, region: "", compartments: [] }
+  sentinel_room:
+    kind: room
+    id: sentinel
+    attr: { classification: CONFIDENTIAL, region: strait-north, compartments: [air] }
+  harbor_room:
+    kind: room
+    id: harbor
+    attr: { classification: SECRET, region: strait-south, compartments: [maritime] }
+  north_air:
+    kind: track
+    id: strait-north:air
+    attr: { classification: UNCLASSIFIED, region: strait-north, compartments: [air] }
+  south_air:
+    kind: track
+    id: strait-south:air
+    attr: { classification: UNCLASSIFIED, region: strait-south, compartments: [air] }
+  outside_air:
+    kind: track
+    id: outside:air
+    attr: { classification: UNCLASSIFIED, region: outside, compartments: [air] }
+  south_maritime:
+    kind: track
+    id: strait-south:maritime
+    attr: { classification: UNCLASSIFIED, region: strait-south, compartments: [maritime] }

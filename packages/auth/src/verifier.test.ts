@@ -48,4 +48,10 @@ describe("helpers", () => {
     expect(identityFromClaims({ sub: "a", exp: 1, preferred_username: "dana" }).name).toBe("dana");
     expect(() => identityFromClaims({ exp: 1 })).toThrow();
   });
+
+  it("reads the authorization claims, leaving missing ones empty", () => {
+    const id = identityFromClaims({ sub: "a", exp: 1, clearance: "SECRET", regions: ["strait-north", " "], need_to_know: "air" });
+    expect(id).toMatchObject({ clearance: "SECRET", regions: ["strait-north"], needToKnow: ["air"] });
+    expect(identityFromClaims({ sub: "a", exp: 1, clearance: 3, regions: [1] })).toMatchObject({ clearance: null, regions: [], needToKnow: [] });
+  });
 });

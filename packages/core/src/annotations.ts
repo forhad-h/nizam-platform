@@ -20,7 +20,14 @@ const baseFields = {
   id: z.string().min(1).max(64),
   label: z.string().max(120).default(""),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  /** Display name of the operator who drew it. */
   createdBy: z.string().max(64),
+  /**
+   * Account id (OIDC sub) of the operator who drew it. Decides who may change
+   * it (Plan 05); annotations from before Plan 05 have none and only room
+   * admins may change them.
+   */
+  createdById: z.string().max(64).optional(),
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),
 };
@@ -63,6 +70,7 @@ export interface NewAnnotation {
   coordinates: LngLat[];
   color: string;
   createdBy: string;
+  createdById?: string;
   label?: string;
   id?: string;
 }
@@ -94,6 +102,7 @@ export function addAnnotation(doc: Y.Doc, input: NewAnnotation, now = Date.now()
     label: input.label ?? "",
     color: input.color,
     createdBy: input.createdBy,
+    ...(input.createdById ? { createdById: input.createdById } : {}),
     createdAt: now,
     updatedAt: now,
   });

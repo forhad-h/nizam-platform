@@ -15,12 +15,16 @@
   "roles": {
     "realm": [
       {
+        "name": "viewer",
+        "description": "Follows shared maps read-only"
+      },
+      {
         "name": "operator",
         "description": "Watches the shared picture and draws on maps"
       },
       {
         "name": "supervisor",
-        "description": "Leads a watch; gains extra rights with authorization (Plan 05)"
+        "description": "Leads a watch: may change or remove anyone's annotations in rooms they can open"
       }
     ]
   },
@@ -74,6 +78,54 @@
             "id.token.claim": "false",
             "lightweight.claim": "false"
           }
+        },
+        {
+          "name": "clearance",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "clearance",
+            "claim.name": "clearance",
+            "jsonType.label": "String",
+            "multivalued": "false",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true",
+            "lightweight.claim": "false"
+          }
+        },
+        {
+          "name": "regions",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "regions",
+            "claim.name": "regions",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true",
+            "lightweight.claim": "false"
+          }
+        },
+        {
+          "name": "need-to-know",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "need_to_know",
+            "claim.name": "need_to_know",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true",
+            "lightweight.claim": "false"
+          }
         }
       ],
       "defaultClientScopes": [
@@ -110,7 +162,19 @@
         "operator",
         "supervisor"
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "clearance": [
+          "SECRET"
+        ],
+        "regions": [
+          "*"
+        ],
+        "need_to_know": [
+          "air",
+          "maritime"
+        ]
+      }
     },
     {
       "id": "6f0c1a52-8a1e-4c3b-9b1e-0a3e5d2f7a02",
@@ -131,7 +195,18 @@
         "default-roles-nizam",
         "operator"
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "clearance": [
+          "CONFIDENTIAL"
+        ],
+        "regions": [
+          "strait-north"
+        ],
+        "need_to_know": [
+          "air"
+        ]
+      }
     },
     {
       "id": "6f0c1a52-8a1e-4c3b-9b1e-0a3e5d2f7a03",
@@ -152,7 +227,19 @@
         "default-roles-nizam",
         "operator"
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "clearance": [
+          "SECRET"
+        ],
+        "regions": [
+          "strait-south"
+        ],
+        "need_to_know": [
+          "air",
+          "maritime"
+        ]
+      }
     },
     {
       "id": "6f0c1a52-8a1e-4c3b-9b1e-0a3e5d2f7a04",
@@ -171,9 +258,33 @@
       ],
       "realmRoles": [
         "default-roles-nizam",
-        "operator"
+        "viewer"
       ],
-      "requiredActions": []
+      "requiredActions": [],
+      "attributes": {
+        "clearance": [
+          "UNCLASSIFIED"
+        ],
+        "regions": [
+          "*"
+        ],
+        "need_to_know": [
+          "air"
+        ]
+      }
     }
-  ]
+  ],
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "subComponents": {},
+        "config": {
+          "kc.user.profile.config": [
+            "{\"unmanagedAttributePolicy\": \"ADMIN_EDIT\", \"attributes\": [{\"name\": \"username\", \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"email\", \"displayName\": \"${email}\", \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"firstName\", \"displayName\": \"${firstName}\", \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"lastName\", \"displayName\": \"${lastName}\", \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}], \"groups\": [{\"name\": \"user-metadata\", \"displayHeader\": \"User metadata\", \"displayDescription\": \"Attributes, which refer to user metadata\"}]}"
+          ]
+        }
+      }
+    ]
+  }
 }

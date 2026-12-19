@@ -17,6 +17,7 @@
     "services:down": "docker compose down",
     "db:up": "docker compose up -d --wait db",
     "db:migrate": "pnpm --filter @nizam/db migrate",
+    "policies:test": "docker run --rm -v ./infra/cerbos/policies:/policies:ro cerbos/cerbos:0.58.0 compile /policies",
     "test:e2e": "pnpm --filter @nizam/e2e test"
   },
   "devDependencies": {

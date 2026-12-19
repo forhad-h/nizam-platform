@@ -26,16 +26,24 @@ jobs:
           --health-interval 2s --health-timeout 5s --health-retries 30
     env:
       DATABASE_URL: postgres://nizam:nizam@localhost:5432/nizam
+      CERBOS_URL: http://localhost:3592
     steps:
       - uses: actions/checkout@v4
+      # Cerbos with the repo's policies (a service container can't mount them before checkout).
+      - name: Start Cerbos
+        run: docker compose up -d cerbos
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Policy tests
+        run: pnpm policies:test
       - run: pnpm lint
       - run: pnpm typecheck
+      - name: Wait for Cerbos
+        run: docker compose up -d --wait cerbos
       - run: pnpm test
       - run: pnpm build
 
@@ -66,18 +74,19 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # Real Keycloak with the demo realm, the same container as local dev.
-      # Started in the background while the app builds; --wait blocks until it's healthy.
-      - name: Start Keycloak
-        run: docker compose up -d keycloak
+      # Real Keycloak with the demo realm and Cerbos with the repo's policies,
+      # the same containers as local dev. Started in the background while the
+      # app builds; --wait blocks until they're healthy.
+      - name: Start Keycloak and Cerbos
+        run: docker compose up -d keycloak cerbos
       - run: pnpm build
       - run: pnpm --filter @nizam/e2e install-browser
-      - name: Wait for Keycloak
-        run: docker compose up -d --wait keycloak
+      - name: Wait for Keycloak and Cerbos
+        run: docker compose up -d --wait keycloak cerbos
       - run: pnpm test:e2e
-      - name: Keycloak logs
+      - name: Keycloak and Cerbos logs
         if: failure()
-        run: docker compose logs keycloak
+        run: docker compose logs keycloak cerbos
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

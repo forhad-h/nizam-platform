@@ -1,0 +1,134 @@
+import { HTTP } from "@cerbos/http";
+import type { Identity } from "@nizam/auth";
+import { ROOM_ACTIONS, type Room, type RoomAccess } from "@nizam/core";
+
+/** Cerbos on its default local port (see docker-compose.yml). */
+export const DEFAULT_CERBOS_URL = "http://localhost:3592";
+
+export function cerbosUrlFromEnv(env: NodeJS.ProcessEnv = process.env): string {
+  return (env.CERBOS_URL || DEFAULT_CERBOS_URL).replace(/\/$/, "");
+}
+
+/** A slice of the live picture: one region of one compartment, e.g. strait-north / air. */
+export interface TrackSlice {
+  region: string;
+  compartment: string;
+}
+
+export const sliceKey = (s: TrackSlice): string => `${s.region}:${s.compartment}`;
+
+/**
+ * Thrown when no decision could be had (the policy decision point is down or
+ * misbehaving). Callers refuse access: authorization fails closed.
+ */
+export class AuthzUnavailable extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AuthzUnavailable";
+  }
+}
+
+/**
+ * What the services ask. One implementation talks to Cerbos; tests can pass
+ * a stand-in (see @nizam/authz/testing).
+ */
+export interface Authorizer {
+  /** What the operator may do in each room, keyed by room name. */
+  rooms(user: Identity, rooms: readonly Room[]): Promise<Map<string, RoomAccess>>;
+  /** The slices of the picture the operator may view, as sliceKey()s. */
+  trackSlices(user: Identity, slices: readonly TrackSlice[]): Promise<Set<string>>;
+}
+
+export async function roomAccess(authz: Authorizer, user: Identity, room: Room): Promise<RoomAccess> {
+  return (await authz.rooms(user, [room])).get(room.name)!;
+}
+
+/** The Cerbos principal for an operator: their roles and the attributes the policies check. */
+export function principalFor(user: Identity) {
+  return {
+    id: user.sub,
+    roles: user.roles.length > 0 ? user.roles : ["anonymous"],
+    attr: {
+      username: user.username,
+      ...(user.clearance ? { clearance: user.clearance } : {}),
+      regions: user.regions,
+      needToKnow: user.needToKnow,
+    },
+  };
+}
+
+export interface CerbosAuthorizerOptions {
+  /** Base URL of the Cerbos HTTP API, e.g. http://localhost:3592. */
+  url: string;
+  timeoutMs?: number;
+}
+
+/** Asks a Cerbos policy decision point (policies in infra/cerbos/policies). */
+export function createCerbosAuthorizer(opts: CerbosAuthorizerOptions): Authorizer & { readonly url: string } {
+  const cerbos = new HTTP(opts.url);
+  const timeoutMs = opts.timeoutMs ?? 3_000;
+
+  const ask = async <T>(what: string, run: (signal: AbortSignal) => Promise<T>): Promise<T> => {
+    try {
+      return await run(AbortSignal.timeout(timeoutMs));
+    } catch (err) {
+      throw new AuthzUnavailable(`cannot check ${what}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  return {
+    url: opts.url,
+
+    async rooms(user, rooms) {
+      const out = new Map<string, RoomAccess>();
+      if (rooms.length === 0) return out;
+      const decision = await ask("room access", (signal) =>
+        cerbos.checkResources(
+          {
+            principal: principalFor(user),
+            resources: rooms.map((room) => ({
+              resource: {
+                kind: "room",
+                id: room.name,
+                attr: { classification: room.classification, region: room.region, compartments: room.compartments },
+              },
+              actions: [...ROOM_ACTIONS],
+            })),
+          },
+          { signal },
+        ),
+      );
+      for (const room of rooms) {
+        const allowed = (action: string) => decision.isAllowed({ resource: { kind: "room", id: room.name }, action }) === true;
+        out.set(room.name, { read: allowed("read"), draw: allowed("draw"), admin: allowed("admin") });
+      }
+      return out;
+    },
+
+    async trackSlices(user, slices) {
+      const out = new Set<string>();
+      if (slices.length === 0) return out;
+      const decision = await ask("track access", (signal) =>
+        cerbos.checkResources(
+          {
+            principal: principalFor(user),
+            resources: slices.map((slice) => ({
+              resource: {
+                kind: "track",
+                id: sliceKey(slice),
+                // Live ADS-B is public data; Plan 06 labels individual tracks.
+                attr: { classification: "UNCLASSIFIED", region: slice.region, compartments: [slice.compartment] },
+              },
+              actions: ["view"],
+            })),
+          },
+          { signal },
+        ),
+      );
+      for (const slice of slices) {
+        if (decision.isAllowed({ resource: { kind: "track", id: sliceKey(slice) }, action: "view" }) === true) out.add(sliceKey(slice));
+      }
+      return out;
+    },
+  };
+}

@@ -1,0 +1,39 @@
+# A shared map ("room"). Operators who pass the clearance, region and
+# need-to-know checks may:
+#   read   open the map and follow it live (viewers, operators, supervisors)
+#   draw   add annotations and change their own (operators, supervisors)
+#   admin  change or remove anyone's annotations (supervisors)
+# Anyone else is refused the room.
+
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  version: default
+  resource: room
+  constants:
+    import: [nizam_constants]
+  variables:
+    import: [nizam_checks]
+  rules:
+    - name: read-when-eligible
+      actions: [read]
+      effect: EFFECT_ALLOW
+      roles: [viewer, operator, supervisor]
+      condition:
+        match:
+          expr: V.cleared && V.in_region && V.need_to_know
+
+    - name: draw-when-eligible
+      actions: [draw]
+      effect: EFFECT_ALLOW
+      roles: [operator, supervisor]
+      condition:
+        match:
+          expr: V.cleared && V.in_region && V.need_to_know
+
+    - name: supervisors-administer
+      actions: [admin]
+      effect: EFFECT_ALLOW
+      roles: [supervisor]
+      condition:
+        match:
+          expr: V.cleared && V.in_region && V.need_to_know

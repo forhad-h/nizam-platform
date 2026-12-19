@@ -1,0 +1,31 @@
+name: TrackVisibility
+description: Which slices of the live picture each operator sees.
+tests:
+  - name: slices by region and compartment
+    input:
+      principals: [amira, bilal, chen, dana, bare, guest]
+      resources: [north_air, south_air, outside_air, south_maritime]
+      actions: [view]
+    expected:
+      # Every region, read into air and maritime: everything.
+      - { principal: amira, resource: north_air, actions: { view: EFFECT_ALLOW } }
+      - { principal: amira, resource: south_air, actions: { view: EFFECT_ALLOW } }
+      - { principal: amira, resource: outside_air, actions: { view: EFFECT_ALLOW } }
+      - { principal: amira, resource: south_maritime, actions: { view: EFFECT_ALLOW } }
+      # Northern region only.
+      - { principal: bilal, resource: north_air, actions: { view: EFFECT_ALLOW } }
+      - { principal: bilal, resource: south_air, actions: { view: EFFECT_DENY } }
+      - { principal: bilal, resource: outside_air, actions: { view: EFFECT_DENY } }
+      - { principal: bilal, resource: south_maritime, actions: { view: EFFECT_DENY } }
+      # Southern region only, air and maritime.
+      - { principal: chen, resource: north_air, actions: { view: EFFECT_DENY } }
+      - { principal: chen, resource: south_air, actions: { view: EFFECT_ALLOW } }
+      - { principal: chen, resource: outside_air, actions: { view: EFFECT_DENY } }
+      - { principal: chen, resource: south_maritime, actions: { view: EFFECT_ALLOW } }
+      # Every region, but read into air only.
+      - { principal: dana, resource: north_air, actions: { view: EFFECT_ALLOW } }
+      - { principal: dana, resource: south_air, actions: { view: EFFECT_ALLOW } }
+      - { principal: dana, resource: outside_air, actions: { view: EFFECT_ALLOW } }
+      - { principal: dana, resource: south_maritime, actions: { view: EFFECT_DENY } }
+      - { principal: bare, resource: north_air, actions: { view: EFFECT_DENY } }
+      - { principal: guest, resource: north_air, actions: { view: EFFECT_DENY } }

@@ -44,6 +44,9 @@ importers:
       '@nizam/auth':
         specifier: workspace:*
         version: link:../../packages/auth
+      '@nizam/authz':
+        specifier: workspace:*
+        version: link:../../packages/authz
       '@nizam/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -65,6 +68,9 @@ importers:
       '@nizam/auth':
         specifier: workspace:*
         version: link:../../packages/auth
+      '@nizam/authz':
+        specifier: workspace:*
+        version: link:../../packages/authz
       '@nizam/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -145,6 +151,18 @@ importers:
       jose:
         specifier: ^6.3.1
         version: 6.3.1
+
+  packages/authz:
+    dependencies:
+      '@cerbos/http':
+        specifier: ^0.30.3
+        version: 0.30.3(@bufbuild/protobuf@2.17.0)(@cerbos/api@0.11.3)
+      '@nizam/auth':
+        specifier: workspace:*
+        version: link:../auth
+      '@nizam/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/core:
     dependencies:
@@ -242,6 +260,26 @@ packages:
   '@babel/types@7.29.20':
     resolution: {integrity: sha512-Ba/6lOf3owPUZdMZL2e28M8VRCJ9MTC8Kni0sIdTAneihvp+frPRIuVDBMktmpx2Wpk74ZH7OYQ+SZq+KN58Kg==}
     engines: {node: '>=6.9.0'}
+
+  '@bufbuild/protobuf@2.17.0':
+    resolution: {integrity: sha512-hcPkSz6D7MiTU/5VBBhK+kxaYDoOdQ6yJRFJ3kS8Nydp+VZXfg1vrpABKPNod8bXMufsVCmiUJVIKFzCzta4uw==}
+
+  '@cerbos/api@0.11.3':
+    resolution: {integrity: sha512-89a9/lqfwxxayBZ/AQtPHNhFiBIXs8ea7R2j3TdJK2Ww3EesgJuxokWyUGM3EqVfc5tbLW71GgGU3VbC4tfjIA==}
+    engines: {node: '>= 22'}
+
+  '@cerbos/core@0.33.3':
+    resolution: {integrity: sha512-5KcU53TbjY/XKf4aP/l8XJpcvUFUseCsQAJrHKkWoa+SPkhGGnOMD+NDdYYibMTRWUkbayO/wAZ/jMd19XQFXA==}
+    engines: {node: '>= 22'}
+    peerDependencies:
+      '@bufbuild/protobuf': ^2.17.0
+
+  '@cerbos/http@0.30.3':
+    resolution: {integrity: sha512-cJfM2Ln5re7hMvPTzlH1HggJkL+I/UC4ljaAsSGGf1Ft9oPrTnRvCW6IwJDLhlPwFjd914gAdxhLUDNn4xJ5ow==}
+    engines: {node: '>= 22'}
+    peerDependencies:
+      '@bufbuild/protobuf': ^2.17.0
+      '@cerbos/api': ^0.11.3
 
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
@@ -2704,6 +2742,10 @@ packages:
   uri-js@4.4.1:
     resolution: {integrity: sha512-7rKUyy33Q1yc98pQ1DAmLtwX109F7TIfWlW1Ydo8Wl1ii1SeHieeh0HHfPeL2fMXK6z0s8ecKs9frCuLJvndBg==}
 
+  uuid@14.0.3:
+    resolution: {integrity: sha512-Sc5u1VVln93y1Xnz4R+CunOZc7R9LUcTmhj7Rc7Eg3HVcf7rVn2FOoa812fe0W8p3jD7xeoGSYbfqCGGH2B6xw==}
+    hasBin: true
+
   vite@8.4.4:
     resolution: {integrity: sha512-UTXAyqEBRcwJNo562rfFirbxBDHRJg7RbYGBdSDsBp+UyZQqc3aOX39Mi0ga4gPT8T0/9w8lMTaDC/RTaJO+RQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -2970,6 +3012,24 @@ snapshots:
     dependencies:
       '@babel/helper-string-parser': 7.29.20
       '@babel/helper-validator-identifier': 7.29.20
+
+  '@bufbuild/protobuf@2.17.0': {}
+
+  '@cerbos/api@0.11.3':
+    dependencies:
+      '@bufbuild/protobuf': 2.17.0
+
+  '@cerbos/core@0.33.3(@bufbuild/protobuf@2.17.0)':
+    dependencies:
+      '@bufbuild/protobuf': 2.17.0
+      '@cerbos/api': 0.11.3
+      uuid: 14.0.3
+
+  '@cerbos/http@0.30.3(@bufbuild/protobuf@2.17.0)(@cerbos/api@0.11.3)':
+    dependencies:
+      '@bufbuild/protobuf': 2.17.0
+      '@cerbos/api': 0.11.3
+      '@cerbos/core': 0.33.3(@bufbuild/protobuf@2.17.0)
 
   '@emnapi/runtime@1.11.3':
     dependencies:
@@ -5558,6 +5618,8 @@ snapshots:
   uri-js@4.4.1:
     dependencies:
       punycode: 2.3.1
+
+  uuid@14.0.3: {}
 
   vite@8.4.4(@types/node@22.20.8)(esbuild@0.28.2)(tsx@4.23.16):
     dependencies:

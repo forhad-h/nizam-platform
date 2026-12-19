@@ -1,0 +1,19 @@
+{
+  "name": "@nizam/authz",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Authorization: asks the Cerbos PDP what an operator may do with rooms and tracks.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@cerbos/http": "^0.30.3",
+    "@nizam/auth": "workspace:*",
+    "@nizam/core": "workspace:*"
+  }
+}

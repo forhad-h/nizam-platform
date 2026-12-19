@@ -1,0 +1,67 @@
+import type { Identity } from "@nizam/auth";
+import { roomFor, ROOMS } from "@nizam/core";
+import { describe, expect, it } from "vitest";
+import { ALL_TRACK_SLICES, AuthzUnavailable, createCerbosAuthorizer } from "./index";
+
+/**
+ * The services' questions answered by a real Cerbos PDP running the policies
+ * in infra/cerbos/policies, for the demo operators as Keycloak describes them.
+ * Runs when CERBOS_URL is set (`pnpm services:up`; CI starts Cerbos).
+ */
+const CERBOS_URL = process.env.CERBOS_URL;
+
+const operator = (username: string, roles: string[], clearance: string | null, regions: string[], needToKnow: string[]): Identity => ({
+  sub: `user-${username}`,
+  username,
+  name: username,
+  email: null,
+  roles: ["default-roles-nizam", ...roles],
+  clearance,
+  regions,
+  needToKnow,
+  expiresAt: Date.now() + 300_000,
+});
+
+const amira = operator("amira", ["operator", "supervisor"], "SECRET", ["*"], ["air", "maritime"]);
+const bilal = operator("bilal", ["operator"], "CONFIDENTIAL", ["strait-north"], ["air"]);
+const chen = operator("chen", ["operator"], "SECRET", ["strait-south"], ["air", "maritime"]);
+const dana = operator("dana", ["viewer"], "UNCLASSIFIED", ["*"], ["air"]);
+
+const actions = (a: { read: boolean; draw: boolean; admin: boolean } | undefined) =>
+  a ? (["read", "draw", "admin"] as const).filter((k) => a[k]).join(",") || "none" : "missing";
+
+describe.skipIf(!CERBOS_URL)("Cerbos authorizer (live PDP)", () => {
+  const authz = createCerbosAuthorizer({ url: CERBOS_URL! });
+
+  it("gives each demo operator different rights in the demo rooms", async () => {
+    const table: Record<string, Record<string, string>> = {};
+    for (const user of [amira, bilal, chen, dana]) {
+      const access = await authz.rooms(user, [...ROOMS, roomFor("adhoc-room")]);
+      table[user.username] = Object.fromEntries([...access].map(([room, a]) => [room, actions(a)]));
+    }
+    expect(table).toEqual({
+      amira: { default: "read,draw,admin", sentinel: "read,draw,admin", harbor: "read,draw,admin", "adhoc-room": "read,draw,admin" },
+      bilal: { default: "read,draw", sentinel: "read,draw", harbor: "none", "adhoc-room": "read,draw" },
+      chen: { default: "read,draw", sentinel: "none", harbor: "read,draw", "adhoc-room": "read,draw" },
+      dana: { default: "read", sentinel: "none", harbor: "none", "adhoc-room": "read" },
+    });
+  });
+
+  it("refuses operators whose tokens carry no clearance", async () => {
+    const bare = operator("bare", ["supervisor"], null, [], []);
+    expect(actions((await authz.rooms(bare, [roomFor("default")])).get("default"))).toBe("none");
+  });
+
+  it("limits the air picture by region and need-to-know", async () => {
+    const view = async (user: Identity) => [...(await authz.trackSlices(user, ALL_TRACK_SLICES))].sort();
+    expect(await view(amira)).toEqual(["outside:air", "outside:maritime", "strait-north:air", "strait-north:maritime", "strait-south:air", "strait-south:maritime"]);
+    expect(await view(bilal)).toEqual(["strait-north:air"]);
+    expect(await view(chen)).toEqual(["strait-south:air", "strait-south:maritime"]);
+    expect(await view(dana)).toEqual(["outside:air", "strait-north:air", "strait-south:air"]);
+  });
+
+  it("fails closed when the PDP can't be reached", async () => {
+    const down = createCerbosAuthorizer({ url: "http://127.0.0.1:9", timeoutMs: 500 });
+    await expect(down.rooms(amira, ROOMS)).rejects.toBeInstanceOf(AuthzUnavailable);
+  });
+});

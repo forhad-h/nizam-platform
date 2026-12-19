@@ -44,5 +44,22 @@ services:
       retries: 60
       start_period: 10s
 
+  # Authorization (Plan 05): the policy decision point the collab server and
+  # the API ask what each operator may do. Policies in infra/cerbos/policies
+  # are reloaded on change.
+  cerbos:
+    image: cerbos/cerbos:0.58.0
+    command: ["server", "--config=/config/config.yaml"]
+    ports:
+      - "3592:3592"
+    volumes:
+      - ./infra/cerbos/config.yaml:/config/config.yaml:ro
+      - ./infra/cerbos/policies:/policies:ro
+    healthcheck:
+      test: ["CMD", "/cerbos", "healthcheck", "--config=/config/config.yaml"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
 volumes:
   nizam-db:

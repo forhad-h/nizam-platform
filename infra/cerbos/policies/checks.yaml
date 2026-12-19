@@ -1,0 +1,26 @@
+# The checks every protected thing (a room, a slice of the air picture) makes
+# against the operator asking for it.
+#
+# Principal attributes come from the operator's Keycloak access token:
+#   clearance   UNCLASSIFIED | CONFIDENTIAL | SECRET | TOP_SECRET
+#   regions     regions they cover, or ["*"] for all of them
+#   needToKnow  compartments they are read into, e.g. ["air", "maritime"]
+# Resource attributes:
+#   classification  the lowest clearance that may see it
+#   region          where it is ("" when it isn't tied to a region)
+#   compartments    every compartment needed to see it
+apiVersion: api.cerbos.dev/v1
+exportVariables:
+  name: nizam_checks
+  definitions:
+    # Unknown or missing clearances and classifications never pass.
+    cleared: >-
+      has(P.attr.clearance) && P.attr.clearance in C.levels &&
+      has(R.attr.classification) && R.attr.classification in C.levels &&
+      C.levels[P.attr.clearance] >= C.levels[R.attr.classification]
+    in_region: >-
+      !has(R.attr.region) || R.attr.region == "" ||
+      (has(P.attr.regions) && ("*" in P.attr.regions || R.attr.region in P.attr.regions))
+    need_to_know: >-
+      !has(R.attr.compartments) ||
+      (has(P.attr.needToKnow) && R.attr.compartments.all(c, c in P.attr.needToKnow))

@@ -18,6 +18,10 @@ export interface TestTokenOptions {
   givenName?: string;
   familyName?: string;
   roles?: string[];
+  /** Authorization claims; omitted from the token when null. */
+  clearance?: string | null;
+  regions?: string[];
+  needToKnow?: string[];
   audience?: string | string[];
   /** Seconds until expiry; negative for an already-expired token. */
   ttlSec?: number;
@@ -45,6 +49,9 @@ export async function createTestIssuer(issuer = "http://keycloak.test/realms/niz
         name: `${given} ${family}`,
         email: `${opts.username ?? "amira"}@nizam.local`,
         realm_access: { roles: opts.roles ?? ["operator"] },
+        ...(opts.clearance === null ? {} : { clearance: opts.clearance ?? "SECRET" }),
+        regions: opts.regions ?? ["*"],
+        need_to_know: opts.needToKnow ?? ["air", "maritime"],
         ...opts.extra,
       })
         .setProtectedHeader({ alg: "RS256", kid: "test-key", typ: "JWT" })

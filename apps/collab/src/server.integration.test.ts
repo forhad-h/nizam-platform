@@ -1,11 +1,13 @@
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import type { Server } from "@hocuspocus/server";
 import { createTestIssuer, type TestIssuer } from "@nizam/auth/testing";
-import { addAnnotation, colorForId, listAnnotations, peersFromAwareness, removeAnnotation } from "@nizam/core";
+import type { Authorizer } from "@nizam/authz";
+import { createStaticAuthorizer, createUnavailableAuthorizer } from "@nizam/authz/testing";
+import { addAnnotation, colorForId, listAnnotations, peersFromAwareness, removeAnnotation, updateAnnotation } from "@nizam/core";
 import { createPool, migrate, type Pool } from "@nizam/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { SESSION_EXPIRED, createCollabServer } from "./server";
+import { ACCESS_REVOKED, SESSION_EXPIRED, createCollabServer } from "./server";
 
 /**
  * End-to-end check of the collaboration slice against a real Postgres/PostGIS:
@@ -46,10 +48,11 @@ describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
   let server: Server;
   let issuer: TestIssuer;
   const docName = `test-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  const start = async (refreshLeadMs?: number) => {
+  const start = async (refreshLeadMs?: number, authorizer: Authorizer = createStaticAuthorizer()) => {
     const s = createCollabServer({
       pool,
       verifier: issuer.verifier("nizam-collab"),
+      authorizer,
       refreshLeadMs,
       port: 0,
       address: "127.0.0.1",
@@ -62,8 +65,19 @@ describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
     await s.listen();
     return s;
   };
-  const amira = () => issuer.token({ sub: "user-amira", username: "amira", givenName: "Amira", familyName: "Haddad" });
+  // Roles as in the demo realm: a supervisor, two operators and a viewer.
+  const amira = () =>
+    issuer.token({ sub: "user-amira", username: "amira", givenName: "Amira", familyName: "Haddad", roles: ["operator", "supervisor"] });
   const bilal = () => issuer.token({ sub: "user-bilal", username: "bilal", givenName: "Bilal", familyName: "Qureshi" });
+  const chen = () => issuer.token({ sub: "user-chen", username: "chen", givenName: "Chen", familyName: "Wei" });
+  const dana = () => issuer.token({ sub: "user-dana", username: "dana", givenName: "Dana", familyName: "Okafor", roles: ["viewer"] });
+  const settle = () => new Promise((r) => setTimeout(r, 300));
+  const extraDocs: string[] = [];
+  const freshDoc = () => {
+    const name = `${docName}-${extraDocs.length}`;
+    extraDocs.push(name);
+    return name;
+  };
 
   beforeAll(async () => {
     issuer = await createTestIssuer();
@@ -74,7 +88,7 @@ describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
 
   afterAll(async () => {
     await server?.destroy();
-    await pool?.query("DELETE FROM collab_documents WHERE name = $1", [docName]);
+    await pool?.query("DELETE FROM collab_documents WHERE name = ANY($1)", [[docName, ...extraDocs]]);
     await pool?.end();
   });
 
@@ -114,6 +128,9 @@ describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
       [docName],
     );
     expect(rows).toEqual([{ id: poly.id, label: "Patrol box", type: "ST_Polygon", area: 0.5 }]);
+    // Whatever the client wrote, the server records who really drew it.
+    await until(() => listAnnotations(bravo.document)[0]?.createdBy === "Amira Haddad", "author stamp");
+    expect(listAnnotations(bravo.document)[0]).toMatchObject({ createdBy: "Amira Haddad", createdById: "user-amira" });
 
     alpha.provider.destroy();
     bravo.provider.destroy();
@@ -188,4 +205,99 @@ describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
       await shortServer.destroy();
     }
   }, 30_000);
+
+  it("refuses operators the policies keep out of a room, and fails closed without a decision", async () => {
+    const sealed = freshDoc();
+    const guarded = await start(undefined, createStaticAuthorizer({ room: () => ({ read: false, draw: false, admin: false }) }));
+    const down = await start(undefined, createUnavailableAuthorizer());
+    try {
+      const refused = connect(guarded, sealed, await amira());
+      const blind = connect(down, sealed, await amira());
+      await until(() => refused.denied() !== null && blind.denied() !== null, "denials");
+      expect(refused.denied()).toBe(`amira may not open room "${sealed}"`);
+      expect(blind.denied()).toContain("policy decision point unreachable");
+      expect(refused.provider.isSynced || blind.provider.isSynced).toBe(false);
+      refused.provider.destroy();
+      blind.provider.destroy();
+    } finally {
+      await guarded.destroy();
+      await down.destroy();
+    }
+  });
+
+  it("gives viewers a read-only map", async () => {
+    const name = freshDoc();
+    const op = connect(server, name, await bilal());
+    const viewer = connect(server, name, await dana());
+    await until(() => op.provider.isSynced && viewer.provider.isSynced, "sync");
+
+    addAnnotation(op.document, { kind: "point", coordinates: [[120, 24]], color: "#4363d8", createdBy: "Bilal Qureshi" });
+    await until(() => listAnnotations(viewer.document).length === 1, "viewer sees the drawing");
+
+    // The viewer's own edits stay on their screen and go nowhere.
+    addAnnotation(viewer.document, { kind: "point", coordinates: [[121, 25]], color: "#3cb44b", createdBy: "Dana Okafor" });
+    await settle();
+    expect(listAnnotations(op.document)).toHaveLength(1);
+    const late = connect(server, name, await chen());
+    await until(() => late.provider.isSynced, "sync");
+    expect(listAnnotations(late.document).map((a) => a.createdBy)).toEqual(["Bilal Qureshi"]);
+    for (const c of [op, viewer, late]) c.provider.destroy();
+  });
+
+  it("lets operators change only their own annotations, and supervisors change anyone's", async () => {
+    const name = freshDoc();
+    const b = connect(server, name, await bilal());
+    const c = connect(server, name, await chen());
+    const a = connect(server, name, await amira());
+    await until(() => [a, b, c].every((x) => x.provider.isSynced), "sync");
+    const labels = (doc: Y.Doc) => listAnnotations(doc).map((x) => `${x.label}/${x.createdBy}`).sort();
+
+    const box = addAnnotation(b.document, {
+      kind: "polygon",
+      coordinates: [[120, 24], [121, 24], [121, 25]],
+      color: "#4363d8",
+      createdBy: "Bilal Qureshi",
+      createdById: "user-bilal",
+      label: "Box",
+    });
+    // Chen draws one, claiming it's Bilal's.
+    addAnnotation(c.document, { kind: "point", coordinates: [[120.5, 24.5]], color: "#3cb44b", createdBy: "Bilal Qureshi", createdById: "user-bilal", label: "Pin" });
+    await until(() => labels(a.document).join() === "Box/Bilal Qureshi,Pin/Chen Wei", "drawings, with the real author");
+
+    // Chen may not relabel or delete Bilal's box: it comes back for everyone, Chen included.
+    updateAnnotation(c.document, box.id, { label: "Mine now" });
+    await settle();
+    removeAnnotation(c.document, box.id);
+    await settle();
+    for (const x of [a, b, c]) {
+      await until(() => labels(x.document).join() === "Box/Bilal Qureshi,Pin/Chen Wei", "box restored");
+    }
+
+    // Chen may change Chen's own pin.
+    const pin = listAnnotations(c.document).find((x) => x.label === "Pin")!;
+    updateAnnotation(c.document, pin.id, { label: "Pin 2" });
+    await until(() => labels(b.document).includes("Pin 2/Chen Wei"), "own edit");
+
+    // Amira supervises: she may remove Bilal's box.
+    removeAnnotation(a.document, box.id);
+    await until(() => labels(b.document).join() === "Pin 2/Chen Wei", "supervisor delete");
+    await settle();
+    expect(labels(c.document)).toEqual(["Pin 2/Chen Wei"]);
+    for (const x of [a, b, c]) x.provider.destroy();
+  });
+
+  it("re-checks access on every renewed token", async () => {
+    let allowed = true;
+    const flaky = await start(1_500, createStaticAuthorizer({ room: () => ({ read: allowed, draw: allowed, admin: false }) }));
+    try {
+      const watcher = connect(flaky, freshDoc(), () => issuer.token({ sub: "user-amira", ttlSec: 2 }));
+      await until(() => watcher.provider.isSynced, "sync");
+      allowed = false;
+      await until(() => watcher.closes.length > 0, "close on revocation", 5_000);
+      expect(watcher.closes).toEqual([ACCESS_REVOKED]);
+      watcher.provider.destroy();
+    } finally {
+      await flaky.destroy();
+    }
+  }, 15_000);
 });

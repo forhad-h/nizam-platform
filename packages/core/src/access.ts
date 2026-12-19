@@ -79,6 +79,9 @@ export function roomFor(name: string): Room {
   return ROOMS.find((r) => r.name === name) ?? { name, title: name, classification: "UNCLASSIFIED", region: "", compartments: [] };
 }
 
+/** Room names as the web app makes them from `?room=`. */
+export const ROOM_NAME = /^[a-z0-9-]{1,48}$/;
+
 /** Collab documents are named "map-<room>". */
 export function roomOfDocument(documentName: string): string {
   return documentName.startsWith("map-") ? documentName.slice(4) : documentName;

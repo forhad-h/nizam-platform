@@ -26,6 +26,7 @@ Status key: ✅ done · 🚧 in progress · ⬜ not started
 | Redis for presence | **Yjs awareness** through Hocuspocus | Presence already rides the collaboration socket. Redis comes in when the collab server scales horizontally (Plan 18). |
 | TimescaleDB in the base schema | **Plain PostGIS now**, TimescaleDB in Plan 06 | Nothing stores time series until track history lands. |
 | shadcn/ui + Tailwind | **Plain CSS** for the first slice, shadcn/ui + Tailwind CSS v4 from Plan 05 | Kept the first PR small; the design system arrived with role-based UI composition. shadcn components live in `apps/web/src/components/ui`. |
+| UNCLASS / FOUO / CONFIDENTIAL / SECRET | The shared codes: UNCLASSIFIED, CUI, CONFIDENTIAL, SECRET, TOP_SECRET | One vocabulary across the five platforms (bayt-al-hikma); FOUO is now CUI. |
 | `tracks` table declares `classification` twice | Fixed when the table is created (Plan 06) | The second column becomes `security_label`; `classification` stays the track's identity class (e.g. "fighter"). |
 
 ## Plans
@@ -52,8 +53,13 @@ WebRTC rooms per map using an open-source SFU (LiveKit), signalled through the A
 **✅ 05. Authorization with Cerbos**
 Cerbos PDP in Compose, with policies in `infra/cerbos/policies` and policy tests (`pnpm policies:test`, run in CI). Operators carry a role (viewer, operator, supervisor), a clearance, regions and need-to-know compartments as Keycloak attributes mapped into their access tokens; rooms have a classification, a region and compartments (`packages/core/src/access.ts`; unknown room names are open and unclassified). `packages/authz` asks Cerbos and fails closed. Hocuspocus checks room access (read, draw, admin) on connect and on every renewed token: no read means refused, no draw means a read-only connection, and the server undoes changes to other operators' annotations unless the operator is a room admin (supervisor), and stamps every new annotation with its real author. The API filters the live picture by region and compartment and lists the rooms each operator may open. The web app asks before connecting, shows a "no access" screen with the rooms they can open, and composes the sidebar per role (no tools for viewers, supervision for supervisors, the air picture only with need-to-know for it), on shadcn/ui + Tailwind.
 
-**⬜ 06. Classification and the track store**
-Security labels (UNCLASS, FOUO, CONFIDENTIAL, SECRET) on annotations and tracks; field-level redaction; Bell-LaPadula "no read up" and aggregate classification (the highest label touched). PostGIS `tracks` and TimescaleDB `track_observations` tables from the README schema (with the duplicate column fixed), track history trails, and two more feeds behind `TrackSource`: AIS (AISStream) and USGS earthquakes.
+Plan 06 is split in two pull requests: labels first, then the track store and the new feeds, which take shared readers from bayt-al-hikma.
+
+**✅ 06a. Classification**
+Security labels on the shared codes (UNCLASSIFIED, CUI, CONFIDENTIAL, SECRET, TOP_SECRET) on annotations and tracks. Tracks: a source may label a track and its fields; a small classification guide (`packages/core/src/track-labels.ts`) raises labels per source. The API asks Cerbos which labels each operator may read in each slice of the picture, drops tracks above their clearance ("no read up"), withholds fields above it (set to null and listed in `redacted`), and sends the aggregate classification of what it sent. Annotations: a Yjs document reaches every client whole, so a room keeps annotations labelled up to its own classification in its document (`map-<room>`) and anything higher in a layer document per level (`map-<room>.<level>`), which Cerbos opens only to operators cleared for that level. The collab server refuses labels above a document's level and raises lower ones in a layer. The web app opens the layers the operator may, offers "Mark as" for new drawings, shows portion marks, marks withheld aircraft fields, and makes the banner the highest classification on screen.
+
+**⬜ 06b. Track store and more feeds**
+PostGIS `tracks` and TimescaleDB `track_observations` tables from the README schema (with the duplicate column fixed), track history trails, and two more feeds behind `TrackSource`: USGS earthquakes (`bayt-al-hikma/usgs`) and AIS (AISStream, once its parser is in bayt-al-hikma).
 
 **⬜ 07. al-Idrisi integration and event backbone**
 An `IdrisiSource` that consumes al-Idrisi's normalized track stream (NATS JetStream or Kafka, matching what idrisi-platform chooses). Direct adapters stay as a fallback for standalone mode. Coalition multi-tenancy: per-tenant data isolation with Postgres row-level security.

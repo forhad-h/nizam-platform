@@ -93,3 +93,48 @@ export class SyntheticSource implements TrackSource {
     return { source: this.id, fetchedAt: nowMs, tracks };
   }
 }
+
+/**
+ * Exercise radar: noisy plots of the synthetic aircraft, without identity
+ * (no callsign, a new plot id each sweep), plus a little clutter. Fusion
+ * (Plan 09) has to work out which plot is which aircraft.
+ */
+export class SyntheticRadarSource implements TrackSource {
+  readonly id = "synthetic-radar";
+  private sweep = 0;
+
+  constructor(
+    private readonly aircraft: SyntheticSource,
+    private readonly noiseM = 400,
+    private readonly clutter = 2,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  async fetch(bbox: BBox): Promise<TrackSnapshot> {
+    const truth = await this.aircraft.fetch(bbox);
+    const rand = mulberry32(++this.sweep);
+    const gauss = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
+    const plot = (i: number, lat: number, lon: number, t: number): Track => ({
+      id: `s${this.sweep}p${i}`,
+      source: this.id,
+      callsign: null,
+      country: null,
+      lon,
+      lat,
+      altitudeM: null,
+      velocityMps: null,
+      headingDeg: null,
+      verticalRateMps: null,
+      onGround: false,
+      lastContact: t,
+    });
+    const mPerDegLat = 111_320;
+    const tracks = truth.tracks.map((a, i) =>
+      plot(i, a.lat + (gauss() * this.noiseM) / mPerDegLat, a.lon + (gauss() * this.noiseM) / (mPerDegLat * Math.cos((a.lat * Math.PI) / 180)), a.lastContact),
+    );
+    for (let c = 0; c < this.clutter; c++) {
+      tracks.push(plot(1000 + c, bbox.minLat + rand() * (bbox.maxLat - bbox.minLat), bbox.minLon + rand() * (bbox.maxLon - bbox.minLon), Math.floor(this.now() / 1000)));
+    }
+    return { source: this.id, fetchedAt: this.now(), tracks };
+  }
+}

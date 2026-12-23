@@ -42,10 +42,24 @@ jobs:
         run: pnpm policies:test
       - run: pnpm lint
       - run: pnpm typecheck
-      - name: Wait for Cerbos
-        run: docker compose up -d --wait cerbos
+      - name: Wait for Cerbos and start the fusion service
+        run: docker compose up -d --wait cerbos fusion
       - run: pnpm test
+        env:
+          FUSION_URL: http://localhost:8090
       - run: pnpm build
+
+  fusion:
+    name: Fusion service (Python)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/fusion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      - run: uv run pytest -q
 
   e2e:
     name: Browser test (two operators)

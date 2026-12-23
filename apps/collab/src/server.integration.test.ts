@@ -24,6 +24,15 @@ async function until(check: () => boolean, what: string, timeoutMs = 5000): Prom
   }
 }
 
+/** Like until(), for a check that has to ask something asynchronously. */
+async function eventually(check: () => Promise<boolean>, what: string, timeoutMs = 5000): Promise<void> {
+  const start = Date.now();
+  while (!(await check())) {
+    if (Date.now() - start > timeoutMs) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
 type TokenFn = () => Promise<string>;
 
 function connect(server: Server, name: string, token: string | TokenFn) {
@@ -120,14 +129,17 @@ describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
     removeAnnotation(alpha.document, pin.id);
     await until(() => listAnnotations(bravo.document).length === 1, "delete sync");
 
-    // The debounced store writes the Yjs state and the PostGIS projection.
-    await until(() => false, "debounce", 600).catch(() => undefined);
-    const { rows } = await pool.query<{ id: string; label: string; type: string; area: number }>(
-      `SELECT id, label, ST_GeometryType(geom) AS type, ST_Area(geom) AS area
-       FROM map_annotations WHERE document = $1`,
-      [docName],
-    );
-    expect(rows).toEqual([{ id: poly.id, label: "Patrol box", type: "ST_Polygon", area: 0.5 }]);
+    // The debounced store writes the Yjs state and the PostGIS projection (polled: the store may lag under load).
+    const projection = async () =>
+      (
+        await pool.query<{ id: string; label: string; type: string; area: number }>(
+          `SELECT id, label, ST_GeometryType(geom) AS type, ST_Area(geom) AS area
+           FROM map_annotations WHERE document = $1`,
+          [docName],
+        )
+      ).rows;
+    await eventually(async () => (await projection()).length === 1, "projection");
+    expect(await projection()).toEqual([{ id: poly.id, label: "Patrol box", type: "ST_Polygon", area: 0.5 }]);
     // Whatever the client wrote, the server records who really drew it.
     await until(() => listAnnotations(bravo.document)[0]?.createdBy === "Amira Haddad", "author stamp");
     expect(listAnnotations(bravo.document)[0]).toMatchObject({ createdBy: "Amira Haddad", createdById: "user-amira" });
@@ -337,11 +349,15 @@ describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
       await until(() => marks(base.document) === "Plain:UNCLASSIFIED", "raise undone");
 
       // The PostGIS projection records each annotation's label.
-      await until(() => false, "debounce", 600).catch(() => undefined);
-      const { rows } = await pool.query<{ document: string; label: string; classification: string }>(
-        "SELECT document, label, classification FROM map_annotations WHERE document = ANY($1) ORDER BY label",
-        [[room, layer]],
-      );
+      const labelled = async () =>
+        (
+          await pool.query<{ document: string; label: string; classification: string }>(
+            "SELECT document, label, classification FROM map_annotations WHERE document = ANY($1) ORDER BY label",
+            [[room, layer]],
+          )
+        ).rows;
+      await eventually(async () => (await labelled()).length === 3, "labelled projection");
+      const rows = await labelled();
       expect(rows).toEqual([
         { document: room, label: "Plain", classification: "UNCLASSIFIED" },
         { document: layer, label: "Raised", classification: "SECRET" },
@@ -358,10 +374,13 @@ describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
     const op = connect(server, name, await amira());
     await until(() => op.provider.isSynced, "sync");
     const area = addAnnotation(op.document, { kind: "polygon", coordinates: [[120, 24], [121, 24], [121, 25]], color: "#e6194b", createdBy: "x", label: "Watch" });
+    // Wait for the server's stamp first: a concurrent edit of the same annotation would race it (last writer wins).
+    await until(() => listAnnotations(op.document)[0]?.classification === "UNCLASSIFIED", "server stamp");
     updateAnnotation(op.document, area.id, { role: "geofence", severity: "critical" });
     addAnnotation(op.document, { kind: "point", coordinates: [[120, 24]], color: "#e6194b", createdBy: "x" });
-    await until(() => false, "debounce", 600).catch(() => undefined);
-    const fences = (await listGeofences(pool)).filter((f) => f.document === name);
+    const mine = async () => (await listGeofences(pool)).filter((f) => f.document === name);
+    await eventually(async () => (await mine()).length > 0, "geofence in the projection");
+    const fences = await mine();
     expect(fences).toMatchObject([{ id: area.id, label: "Watch", severity: "critical", classification: "UNCLASSIFIED", polygon: { type: "Polygon" } }]);
     op.provider.destroy();
   });

@@ -61,5 +61,17 @@ services:
       timeout: 5s
       retries: 30
 
+  # Track fusion (Plan 09): probabilistic data association across feeds, used
+  # with TRACK_SOURCE=fusion. Python/FastAPI, built from services/fusion.
+  fusion:
+    build: ./services/fusion
+    ports:
+      - "8090:8090"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health')"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
 volumes:
   nizam-db:

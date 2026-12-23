@@ -36,6 +36,10 @@ export const trackSchema = z.object({
   classification: levelSchema.optional(),
   /** Labels of individual fields that sit above the track's own label. */
   fieldLabels: z.partialRecord(z.enum(LABELLED_TRACK_FIELDS), levelSchema).optional(),
+  /** Fused tracks (Plan 09): how sure the fusion is that this is one real object, 0 to 1. */
+  confidence: z.number().min(0).max(1).optional(),
+  /** Fused tracks: the reports that went into it, with each one's share of the estimate. */
+  contributors: z.array(z.object({ source: z.string(), id: z.string(), weight: z.number() })).optional(),
   /** Fields withheld from this operator (set to null) because they're labelled above their clearance. */
   redacted: z.array(z.enum(LABELLED_TRACK_FIELDS)).optional(),
 });

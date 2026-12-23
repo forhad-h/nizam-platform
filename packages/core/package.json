@@ -11,7 +11,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "bayt-al-hikma": "https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.5.0/bayt-al-hikma-0.5.0.tgz",
+    "bayt-al-hikma": "https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.8.0/bayt-al-hikma-0.8.0.tgz",
     "yjs": "^13.6.33",
     "zod": "^4.6.7"
   }

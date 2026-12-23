@@ -20,7 +20,15 @@ export const CLASSIFICATION_GUIDE: Readonly<Record<string, GuideEntry>> = {
   // Exercise traffic: who is flying is Controlled Unclassified Information (CUI). The source also
   // marks some aircraft SECRET (see SyntheticSource).
   synthetic: { track: "UNCLASSIFIED", fields: { callsign: "CUI", country: "CUI" } },
+  // Earthquakes, public.
+  usgs: { track: "UNCLASSIFIED", fields: {} },
+  "synthetic-quakes": { track: "UNCLASSIFIED", fields: {} },
 };
+
+/** The lowest label for anything from a source, per the guide (SECRET for sources it doesn't know). */
+export function sourceLevel(source: string, guide: Readonly<Record<string, GuideEntry>> = CLASSIFICATION_GUIDE): Level {
+  return (guide[source] ?? UNKNOWN_SOURCE).track;
+}
 
 /** Unknown sources are treated as SECRET until someone writes them a guide entry. */
 export const UNKNOWN_SOURCE: GuideEntry = { track: "SECRET", fields: {} };

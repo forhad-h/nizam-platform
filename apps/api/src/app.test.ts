@@ -1,10 +1,10 @@
 import { createTestIssuer } from "@nizam/auth/testing";
 import type { Authorizer } from "@nizam/authz";
 import { createStaticAuthorizer, createUnavailableAuthorizer } from "@nizam/authz/testing";
-import { dominates, isLevel, regionOf } from "@nizam/core";
-import { SyntheticSource, TrackPoller } from "@nizam/feeds";
+import { dominates, isLevel, regionOf, type Track } from "@nizam/core";
+import { FeedPoller, SyntheticQuakeSource, SyntheticSource, TrackPoller } from "@nizam/feeds";
 import { afterEach, describe, expect, it } from "vitest";
-import { buildApi, type RoomEntry, type TracksPayload } from "./app";
+import { buildApi, type HistoryPayload, type QuakesPayload, type RoomEntry, type TracksPayload } from "./app";
 import { loadConfig } from "./config";
 
 const bbox = { minLat: 22, minLon: 119, maxLat: 26, maxLon: 122 };
@@ -148,7 +148,7 @@ describe("api authorization", async () => {
     const res = await fetch(`${address}/api/tracks/stream`, { headers: await as({ regions: ["strait-north"] }), signal: controller.signal });
     const text = new TextDecoder().decode((await res.body!.getReader().read()).value);
     const data = JSON.parse(text.split("data: ")[1]!.trim()) as TracksPayload;
-    expect(data.scope).toEqual(["strait-north:air", "strait-north:maritime"]);
+    expect(data.scope).toEqual(["strait-north:air", "strait-north:maritime", "strait-north:public"]);
     expect(data.snapshot!.tracks.length).toBeGreaterThan(0);
     expect(data.snapshot!.tracks.every((t) => regionOf(t.lat, t.lon) === "strait-north")).toBe(true);
   });
@@ -198,6 +198,56 @@ describe("api authorization", async () => {
     expect((await layers("sentinel", "SECRET"))!.map((l) => l.level)).toEqual(["SECRET"]);
     // Can't open the room: no layers either.
     expect(await layers("sentinel", "CUI")).toBeUndefined();
+  });
+
+  it("serves earthquakes and aircraft history filtered like the live picture", async () => {
+    const quakes = new FeedPoller({ source: new SyntheticQuakeSource(() => 1_000_000_000), bbox, intervalMs: 60_000 });
+    const poller = new TrackPoller({ source: new SyntheticSource(4, 1, () => 1_000), bbox, intervalMs: 60_000 });
+    const recorded: Track[] = [
+      { ...(await new SyntheticSource(4, 1, () => 1_000).fetch(bbox)).tracks[0]!, lastContact: 1 },
+      { ...(await new SyntheticSource(4, 1, () => 2_000).fetch(bbox)).tracks[0]!, lastContact: 2 },
+    ];
+    const asked: Array<[string, number]> = [];
+    const app = await buildApi({
+      poller,
+      quakes,
+      bbox,
+      verifier: issuer.verifier("nizam-api"),
+      authorizer: createStaticAuthorizer(),
+      history: async (n, since) => {
+        asked.push([n, since]);
+        return recorded;
+      },
+    });
+    cleanups.push(() => poller.stop(), () => quakes.stop(), () => app.close());
+    quakes.start();
+    await new Promise((r) => setTimeout(r, 10));
+
+    const all = (await app.inject({ url: "/api/quakes", headers: await as() })).json() as QuakesPayload;
+    expect(all.snapshot!.quakes).toHaveLength(4);
+    expect(all.classification).toBe("UNCLASSIFIED");
+    const north = (await app.inject({ url: "/api/quakes", headers: await as({ regions: ["strait-north"] }) })).json() as QuakesPayload;
+    expect(north.snapshot!.quakes.length).toBeGreaterThan(0);
+    expect(north.snapshot!.quakes.every((q) => regionOf(q.lat, q.lon) === "strait-north")).toBe(true);
+
+    const history = (await app.inject({ url: "/api/tracks/synthetic/syn00000/history?minutes=10", headers: await as() })).json() as HistoryPayload;
+    expect(asked[0]![0]).toBe("synthetic:syn00000");
+    expect(Date.now() - asked[0]![1]).toBeGreaterThanOrEqual(10 * 60_000 - 1_000);
+    expect(history.points.map((p) => p.time)).toEqual([1, 2]);
+    // The guide labels synthetic callsigns CUI, so the history is marked CUI for a SECRET operator...
+    expect(history.classification).toBe("CUI");
+    // ...and redacted the same way as the live picture for an UNCLASSIFIED one.
+    const low = (await app.inject({ url: "/api/tracks/synthetic/syn00000/history", headers: await as({ clearance: "UNCLASSIFIED" }) })).json() as HistoryPayload;
+    expect(low).toMatchObject({ classification: "UNCLASSIFIED", points: [{ time: 1 }, { time: 2 }] });
+    const blind = (await app.inject({ url: "/api/tracks/synthetic/syn00000/history", headers: await as({ regions: [] }) })).json() as HistoryPayload;
+    expect(blind.points).toEqual([]);
+    expect((await app.inject({ url: "/api/tracks/synthetic/bad%20id/history", headers: await as() })).statusCode).toBe(400);
+  });
+
+  it("says so when earthquakes and history are switched off", async () => {
+    const { app } = await setup();
+    expect((await app.inject({ url: "/api/quakes", headers: await as() })).statusCode).toBe(404);
+    expect((await app.inject({ url: "/api/tracks/synthetic/syn00000/history", headers: await as() })).statusCode).toBe(404);
   });
 
   it("lists the rooms an operator may open, with their rights", async () => {

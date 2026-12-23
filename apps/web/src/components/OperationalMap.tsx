@@ -8,12 +8,14 @@ import {
   levelLabel,
   portion,
   removeAnnotation,
+  quakesToFeatureCollection,
   tracksToFeatureCollection,
   updateAnnotation,
   type LabelledTrackField,
   type Level,
   type LngLat,
   type Operator,
+  type Quake,
   type RoomAccess,
   type Track,
 } from "@nizam/core";
@@ -31,7 +33,7 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { formatAltitude, formatHeading, formatSpeed } from "bayt-al-hikma/format";
 import { aircraftIcon, altitudeColor } from "@/lib/aircraft";
-import { DEFAULT_BOUNDS, OFFLINE_STYLE, WORKER_URL, mapStyle } from "@/lib/config";
+import { DEFAULT_BOUNDS, OFFLINE_STYLE, WORKER_URL, apiUrl, mapStyle } from "@/lib/config";
 import { addVertex, canFinish, draftPreview, startDraft, undoVertex, type Draft } from "@/lib/draft";
 import { offlineStyle } from "@/lib/offline-style";
 import { classificationLabel, roleLabel, type LayerInfo, type Me, type RoomInfo } from "@/lib/access";
@@ -54,6 +56,8 @@ function installLayers(map: MapLibreMap) {
   map.addSource("annotations", { type: "geojson", data: EMPTY });
   map.addSource("draft", { type: "geojson", data: EMPTY });
   map.addSource("tracks", { type: "geojson", data: EMPTY });
+  map.addSource("trail", { type: "geojson", data: EMPTY });
+  map.addSource("quakes", { type: "geojson", data: EMPTY });
 
   map.addLayer({
     id: "annotations-fill",
@@ -88,6 +92,27 @@ function installLayers(map: MapLibreMap) {
       "circle-stroke-color": "#ffffff",
       "circle-stroke-width": 2,
     },
+  });
+  // Earthquakes (Plan 06b): sized by magnitude, red when PAGER raised an alert.
+  map.addLayer({
+    id: "quakes-circles",
+    type: "circle",
+    source: "quakes",
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["get", "magnitude"], 2, 4, 5, 9, 8, 22],
+      "circle-color": ["case", ["!=", ["get", "alert"], ""], "#e63946", "#f4a261"],
+      "circle-opacity": 0.55,
+      "circle-stroke-color": ["case", ["get", "tsunami"], "#4cc9f0", "#ffffff"],
+      "circle-stroke-width": ["case", ["get", "tsunami"], 3, 1],
+    },
+  });
+  // The selected aircraft's recent path.
+  map.addLayer({
+    id: "trail-line",
+    type: "line",
+    source: "trail",
+    layout: { "line-join": "round", "line-cap": "round" },
+    paint: { "line-color": "#ffffff", "line-width": 2, "line-opacity": 0.7, "line-dasharray": [1, 1.5] },
   });
   map.addLayer({
     id: "tracks-icons",
@@ -138,6 +163,19 @@ function cursorElement(name: string, color: string): HTMLElement {
 
 /** What the operator sees in place of a field labelled above their clearance. */
 const WITHHELD = `<span class="withheld" data-testid="withheld">withheld</span>`;
+
+function quakePopupHtml(q: Quake): string {
+  const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  return `<strong>M ${q.magnitude?.toFixed(1) ?? "?"} earthquake</strong>
+    <dl>
+      ${q.place ? `<dt>Where</dt><dd>${esc(q.place)}</dd>` : ""}
+      <dt>When</dt><dd>${new Date(q.time).toISOString().slice(0, 16).replace("T", " ")} UTC</dd>
+      <dt>Depth</dt><dd>${q.depthKm === null ? "n/a" : `${Math.round(q.depthKm)} km`}</dd>
+      ${q.alert ? `<dt>Alert</dt><dd>${esc(q.alert)}</dd>` : ""}
+      ${q.tsunami ? `<dt>Tsunami</dt><dd>possible</dd>` : ""}
+      <dt>Source</dt><dd>${esc(q.source)}</dd>
+    </dl>`;
+}
 
 function trackPopupHtml(t: Track): string {
   const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -223,6 +261,11 @@ function MapView({
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const auth = useAuth();
+  // For the map's event handlers, which are bound once.
+  const authRef = useRef(auth);
+  useLayoutEffect(() => {
+    authRef.current = auth;
+  });
   // Rendered only inside <RequireOperator>, so there is always a signed-in operator.
   const operator: Operator = auth.operator!;
   // Bumped on every style load so the effects below re-populate fresh sources.
@@ -232,6 +275,7 @@ function MapView({
   const [draft, setDraft] = useState<Draft | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showAircraft, setShowAircraft] = useState(true);
+  const [showQuakes, setShowQuakes] = useState(true);
 
   const level = roomLevel(roomInfo.classification);
   const collab = useCollab(room, level, access, layers, operator, auth);
@@ -247,7 +291,13 @@ function MapView({
   // What's on screen, and so the classification across the top: the highest
   // label among the annotations shown, the aircraft shown and the room itself.
   const aircraftShown = showAircraft && (feed.snapshot?.tracks.length ?? 0) > 0;
-  const onScreen = highest(level, ...collab.annotations.map((a) => a.classification), aircraftShown ? feed.classification : null);
+  const quakesShown = showQuakes && (feed.quakes?.snapshot?.quakes.length ?? 0) > 0;
+  const onScreen = highest(
+    level,
+    ...collab.annotations.map((a) => a.classification),
+    aircraftShown ? feed.classification : null,
+    quakesShown ? feed.quakes!.classification : null,
+  );
 
   // A selection disappears if someone else deletes the annotation.
   const activeSelection = selectedId && collab.annotations.some((a) => a.id === selectedId) ? selectedId : null;
@@ -350,17 +400,50 @@ function MapView({
     });
 
     const popup = new Popup({ closeButton: true, closeOnClick: true, maxWidth: "240px", className: "track-popup" });
+    // The trail belongs to the open aircraft popup.
+    let trailFor = "";
+    popup.on("close", () => {
+      trailFor = "";
+      setData(map, "trail", EMPTY);
+    });
+    const showTrail = async (t: Track) => {
+      const key = `${t.source}/${t.id}`;
+      trailFor = key;
+      setData(map, "trail", EMPTY);
+      try {
+        const res = await fetch(`${apiUrl()}/api/tracks/${encodeURIComponent(t.source)}/${encodeURIComponent(t.id)}/history?minutes=30`, {
+          headers: { authorization: `Bearer ${await authRef.current.getAccessToken()}` },
+          cache: "no-store",
+        });
+        if (!res.ok || trailFor !== key) return;
+        const body = (await res.json()) as { points: Array<{ lon: number; lat: number }> };
+        const coords = [...body.points.map((p) => [p.lon, p.lat]), [t.lon, t.lat]];
+        if (coords.length < 2) return;
+        setData(map, "trail", { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: coords } }] });
+      } catch {
+        // No history (switched off or unreachable): the popup still shows the aircraft.
+      }
+    };
 
     map.on("click", (e: MapMouseEvent) => {
       const { mode, draft } = live.current;
       const p: LngLat = [e.lngLat.lng, e.lngLat.lat];
       if (mode === "select") {
-        const layers = [...ANNOTATION_LAYERS, "tracks-icons"].filter((id) => map.getLayer(id));
+        const layers = [...ANNOTATION_LAYERS, "tracks-icons", "quakes-circles"].filter((id) => map.getLayer(id));
         const hits = map.queryRenderedFeatures(e.point, { layers });
         const track = hits.find((f) => f.layer.id === "tracks-icons");
         if (track) {
           const t = live.current.feed.snapshot?.tracks.find((x) => x.id === track.properties.id);
-          if (t) popup.setLngLat([t.lon, t.lat]).setHTML(trackPopupHtml(t)).addTo(map);
+          if (t) {
+            popup.setLngLat([t.lon, t.lat]).setHTML(trackPopupHtml(t)).addTo(map);
+            void showTrail(t);
+          }
+          return;
+        }
+        const quake = hits.find((f) => f.layer.id === "quakes-circles");
+        if (quake) {
+          const q = live.current.feed.quakes?.snapshot?.quakes.find((x) => x.id === quake.properties.id);
+          if (q) popup.setLngLat([q.lon, q.lat]).setHTML(quakePopupHtml(q)).addTo(map);
           return;
         }
         const hit = hits.find((f) => ANNOTATION_LAYERS.includes(f.layer.id));
@@ -393,7 +476,7 @@ function MapView({
     const pointer = (e: MapLayerMouseEvent) => {
       if (live.current.mode === "select") map.getCanvas().style.cursor = e.type === "mouseenter" ? "pointer" : "";
     };
-    for (const layer of [...ANNOTATION_LAYERS, "tracks-icons"]) {
+    for (const layer of [...ANNOTATION_LAYERS, "tracks-icons", "quakes-circles"]) {
       map.on("mouseenter", layer, pointer);
       map.on("mouseleave", layer, pointer);
     }
@@ -440,7 +523,18 @@ function MapView({
     const map = mapRef.current;
     if (styleVersion === 0 || !map?.getLayer("tracks-icons")) return;
     map.setLayoutProperty("tracks-icons", "visibility", showAircraft ? "visible" : "none");
+    map.setLayoutProperty("trail-line", "visibility", showAircraft ? "visible" : "none");
   }, [showAircraft, styleVersion]);
+
+  useEffect(() => {
+    if (styleVersion > 0) setData(mapRef.current, "quakes", quakesToFeatureCollection(feed.quakes?.snapshot?.quakes ?? []) as GeoJSON.FeatureCollection);
+  }, [feed.quakes, styleVersion]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (styleVersion === 0 || !map?.getLayer("quakes-circles")) return;
+    map.setLayoutProperty("quakes-circles", "visibility", showQuakes ? "visible" : "none");
+  }, [showQuakes, styleVersion]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -547,6 +641,8 @@ function MapView({
         onScreen={onScreen}
         onClearAll={clearAll}
         showAircraft={showAircraft}
+        showQuakes={showQuakes}
+        onToggleQuakes={setShowQuakes}
         onToggleAircraft={setShowAircraft}
       />
       <div ref={containerRef} className="relative h-full" data-testid="map" />

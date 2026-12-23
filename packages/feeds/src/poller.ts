@@ -1,9 +1,9 @@
 import type { BBox, FeedStatus, TrackSnapshot } from "@nizam/core";
 import { nextPollDelayMs } from "bayt-al-hikma/opensky";
-import { RateLimitedError, type TrackSource } from "./source";
+import { RateLimitedError, type FeedSource } from "./source";
 
-export interface PollerOptions {
-  source: TrackSource;
+export interface PollerOptions<S extends { fetchedAt: number } = TrackSnapshot> {
+  source: FeedSource<S>;
   bbox: BBox;
   intervalMs: number;
   /** Upper bound for exponential backoff after errors. */
@@ -14,7 +14,7 @@ export interface PollerOptions {
   onError?: (err: unknown) => void;
 }
 
-export type PollerListener = (snapshot: TrackSnapshot | null, status: FeedStatus) => void;
+export type PollerListener<S = TrackSnapshot> = (snapshot: S | null, status: FeedStatus) => void;
 
 /**
  * Polls one TrackSource on a schedule, keeps the latest snapshot and fans it
@@ -22,17 +22,17 @@ export type PollerListener = (snapshot: TrackSnapshot | null, status: FeedStatus
  * upstream's retry-after on rate limits, so one server protects the feed's
  * quota no matter how many browsers are watching.
  */
-export class TrackPoller {
+export class FeedPoller<S extends { fetchedAt: number }> {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inflight: AbortController | null = null;
   private failures = 0;
   private running = false;
-  private readonly listeners = new Set<PollerListener>();
+  private readonly listeners = new Set<PollerListener<S>>();
   private readonly now: () => number;
-  latest: TrackSnapshot | null = null;
+  latest: S | null = null;
   status: FeedStatus;
 
-  constructor(private readonly opts: PollerOptions) {
+  constructor(private readonly opts: PollerOptions<S>) {
     this.now = opts.now ?? Date.now;
     this.status = {
       source: opts.source.id,
@@ -57,7 +57,7 @@ export class TrackPoller {
     this.inflight = null;
   }
 
-  subscribe(listener: PollerListener): () => void {
+  subscribe(listener: PollerListener<S>): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
@@ -117,3 +117,6 @@ export class TrackPoller {
     }
   }
 }
+
+/** Polls a TrackSource: the live air (and later maritime) picture. */
+export class TrackPoller extends FeedPoller<TrackSnapshot> {}

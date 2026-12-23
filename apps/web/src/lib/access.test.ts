@@ -10,6 +10,8 @@ describe("role-based composition", () => {
     expect(panelsFor({ access: viewer, scope: ["strait-north:air"] })).toEqual(["operators", "annotations", "air"]);
     expect(panelsFor({ access: operator, scope: [] })).toEqual(["operators", "draw", "annotations"]);
     expect(panelsFor({ access: supervisor, scope: ["outside:air"] })).toEqual(["operators", "draw", "annotations", "supervision", "air"]);
+    // Earthquakes are open information: a hazards panel wherever the operator covers a region.
+    expect(panelsFor({ access: viewer, scope: ["strait-north:public"] })).toEqual(["operators", "annotations", "hazards"]);
     // Maritime alone doesn't make an air picture.
     expect(panelsFor({ access: operator, scope: ["strait-south:maritime"] })).not.toContain("air");
   });

@@ -47,7 +47,8 @@ export default defineConfig({
       url: "http://localhost:4000/health",
       reuseExistingServer: reuse,
       cwd: "..",
-      env: { TRACK_SOURCE: "synthetic" },
+      // Synthetic aircraft and earthquakes; history recorded in the test database.
+      env: { TRACK_SOURCE: "synthetic", QUAKE_SOURCE: "synthetic", TRACK_POLL_INTERVAL_MS: "2000" },
     },
     {
       command: "pnpm --filter @nizam/web start",

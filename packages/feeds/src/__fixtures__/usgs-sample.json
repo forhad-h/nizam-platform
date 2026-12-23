@@ -1,0 +1,19 @@
+{
+  "type": "FeatureCollection",
+  "metadata": { "generated": 1766073600000, "title": "USGS Magnitude 4.5+ Earthquakes, Past Week" },
+  "features": [
+    {
+      "type": "Feature",
+      "id": "us7000abcd",
+      "properties": { "mag": 5.3, "place": "45 km E of Hualien City, Taiwan", "time": 1766070000000, "updated": 1766071000000, "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us7000abcd", "alert": "green", "status": "reviewed", "tsunami": 0, "sig": 432, "magType": "mww", "title": "M 5.3 - 45 km E of Hualien City, Taiwan" },
+      "geometry": { "type": "Point", "coordinates": [122.05, 23.98, 18.5] }
+    },
+    {
+      "type": "Feature",
+      "id": "us7000efgh",
+      "properties": { "mag": 4.6, "place": "Chile", "time": 1766060000000, "updated": 1766060500000, "tsunami": 1, "magType": "mb" },
+      "geometry": { "type": "Point", "coordinates": [-70.1, -30.2, 35.0] }
+    },
+    { "type": "Feature", "id": "broken", "properties": { "mag": 4.5 }, "geometry": null }
+  ]
+}

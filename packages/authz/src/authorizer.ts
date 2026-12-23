@@ -1,6 +1,9 @@
 import { HTTP } from "@cerbos/http";
 import type { Identity } from "@nizam/auth";
-import { ROOM_ACTIONS, type Level, type Room, type RoomAccess } from "@nizam/core";
+import { OPEN_COMPARTMENT, ROOM_ACTIONS, type Level, type Room, type RoomAccess } from "@nizam/core";
+
+/** The most resources Cerbos decides on in one request (its default limit). */
+const MAX_RESOURCES_PER_CHECK = 50;
 
 /** Cerbos on its default local port (see docker-compose.yml). */
 export const DEFAULT_CERBOS_URL = "http://localhost:3592";
@@ -114,25 +117,33 @@ export function createCerbosAuthorizer(opts: CerbosAuthorizerOptions): Authorize
 
     async trackSlices(user, slices) {
       const out = new Set<string>();
-      if (slices.length === 0) return out;
-      const decision = await ask("track access", (signal) =>
-        cerbos.checkResources(
-          {
-            principal: principalFor(user),
-            resources: slices.map((slice) => ({
-              resource: {
-                kind: "track",
-                id: sliceKey(slice),
-                attr: { classification: slice.classification ?? "UNCLASSIFIED", region: slice.region, compartments: [slice.compartment] },
-              },
-              actions: ["view"],
-            })),
-          },
-          { signal },
-        ),
-      );
-      for (const slice of slices) {
-        if (decision.isAllowed({ resource: { kind: "track", id: sliceKey(slice) }, action: "view" }) === true) out.add(sliceKey(slice));
+      // Cerbos takes at most 50 resources per request.
+      for (let i = 0; i < slices.length; i += MAX_RESOURCES_PER_CHECK) {
+        const batch = slices.slice(i, i + MAX_RESOURCES_PER_CHECK);
+        const decision = await ask("track access", (signal) =>
+          cerbos.checkResources(
+            {
+              principal: principalFor(user),
+              resources: batch.map((slice) => ({
+                resource: {
+                  kind: "track",
+                  id: sliceKey(slice),
+                  attr: {
+                    classification: slice.classification ?? "UNCLASSIFIED",
+                    region: slice.region,
+                    // Open information sits in no compartment.
+                    compartments: slice.compartment === OPEN_COMPARTMENT ? [] : [slice.compartment],
+                  },
+                },
+                actions: ["view"],
+              })),
+            },
+            { signal },
+          ),
+        );
+        for (const slice of batch) {
+          if (decision.isAllowed({ resource: { kind: "track", id: sliceKey(slice) }, action: "view" }) === true) out.add(sliceKey(slice));
+        }
       }
       return out;
     },

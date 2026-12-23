@@ -1,6 +1,6 @@
 "use client";
 
-import { canEditAnnotation, type Annotation, type AnnotationKind, type Operator, type RoomAccess } from "@nizam/core";
+import { canEditAnnotation, levelLabel, portion, type AnnotationKind, type Level, type Operator, type RoomAccess } from "@nizam/core";
 import { ChevronDown, Eye, LogOut, MapPin, MousePointer2, Pencil, Shield, Spline, Square, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -16,7 +16,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { accessLabel, classificationLabel, panelsFor, regionLabel, roleLabel, type Me, type PanelId, type RoomInfo } from "@/lib/access";
 import { canFinish, type Draft } from "@/lib/draft";
-import type { Collab } from "@/lib/useCollab";
+import { relabelOptions, roomLevel } from "@/lib/layers";
+import type { Collab, LabelledAnnotation } from "@/lib/useCollab";
 import type { TrackFeed } from "@/lib/useTracks";
 import { cn } from "@/lib/utils";
 import { ClassificationBanner } from "./ClassificationBanner";
@@ -51,6 +52,14 @@ interface SidebarProps {
   onSelect: (id: string | null) => void;
   onDelete: () => void;
   onLabel: (id: string, label: string) => void;
+  /** Changes an annotation's security label (within its document's range). */
+  onRelabel: (id: string, classification: Level) => void;
+  /** Labels this operator may draw at here, and the one new annotations get. */
+  drawable: Level[];
+  marking: Level | null;
+  onMarking: (level: Level) => void;
+  /** Aggregate classification of what's on screen, for the banner. */
+  onScreen: Level;
   onClearAll: () => void;
   showAircraft: boolean;
   onToggleAircraft: (show: boolean) => void;
@@ -83,40 +92,80 @@ function ago(ms: number): string {
   return s < 60 ? `${s}s ago` : `${Math.round(s / 60)}m ago`;
 }
 
-function LabelEditor(props: { label: string; onLabel: (label: string) => void; onDelete: () => void }) {
+/** A security label picker. */
+function LevelSelect(props: { label: string; value: Level; options: Level[]; onChange: (level: Level) => void; testId?: string }) {
+  return (
+    <select
+      aria-label={props.label}
+      data-testid={props.testId}
+      className="border-input bg-background h-7 rounded-md border px-1.5 text-xs"
+      value={props.value}
+      onChange={(e) => props.onChange(e.target.value as Level)}
+    >
+      {props.options.map((l) => (
+        <option key={l} value={l}>
+          {levelLabel(l)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function LabelEditor(props: {
+  label: string;
+  classification: Level;
+  levels: Level[];
+  onLabel: (label: string) => void;
+  onRelabel: (level: Level) => void;
+  onDelete: () => void;
+}) {
   const [label, setLabel] = useState(props.label);
   const save = () => label.trim() !== props.label && props.onLabel(label.trim());
   return (
     <form
-      className="mt-1.5 ml-4 flex gap-1.5"
+      className="mt-1.5 ml-4 grid gap-1.5"
       onSubmit={(e) => {
         e.preventDefault();
         save();
       }}
     >
-      <Input aria-label="Label" placeholder="Label" value={label} maxLength={120} onChange={(e) => setLabel(e.target.value)} onBlur={save} />
-      <Button type="button" variant="outline" size="sm" className="border-destructive/60 text-destructive" onClick={props.onDelete}>
-        <Trash2 />
-        Delete
-      </Button>
+      <div className="flex gap-1.5">
+        <Input aria-label="Label" placeholder="Label" value={label} maxLength={120} onChange={(e) => setLabel(e.target.value)} onBlur={save} />
+        <Button type="button" variant="outline" size="sm" className="border-destructive/60 text-destructive" onClick={props.onDelete}>
+          <Trash2 />
+          Delete
+        </Button>
+      </div>
+      {props.levels.length > 1 ? (
+        <label className="text-muted-foreground flex items-center gap-2 text-xs">
+          Marking
+          <LevelSelect label="Marking" value={props.classification} options={props.levels} onChange={props.onRelabel} />
+        </label>
+      ) : null}
     </form>
   );
 }
 
 function AnnotationRow(props: {
-  a: Annotation;
+  a: LabelledAnnotation;
   selected: boolean;
   editable: boolean;
+  /** Labels it may be changed to. */
+  levels: Level[];
   selectedBy: Operator[];
   onSelect: () => void;
   onDelete: () => void;
   onLabel: (label: string) => void;
+  onRelabel: (level: Level) => void;
 }) {
   const { a, selected } = props;
   return (
     <li className={cn("rounded-md px-1.5 py-1", selected && "bg-secondary")}>
       <button type="button" className="flex w-full cursor-pointer items-center gap-2 py-0.5 text-left" onClick={props.onSelect}>
         <Dot color={a.color} />
+        <span className="text-muted-foreground text-[11px] font-semibold" data-testid="portion-mark" title={levelLabel(a.classification)}>
+          {portion(a.classification)}
+        </span>
         <span className="flex-1 truncate">{a.label || `Untitled ${KIND_LABEL[a.kind].toLowerCase()}`}</span>
         <span className="text-muted-foreground text-xs">{KIND_LABEL[a.kind]}</span>
       </button>
@@ -131,7 +180,15 @@ function AnnotationRow(props: {
       {selected &&
         (props.editable ? (
           // Keyed by the shared label so a remote rename resets the field.
-          <LabelEditor key={a.label} label={a.label} onLabel={props.onLabel} onDelete={props.onDelete} />
+          <LabelEditor
+            key={`${a.label}/${a.classification}`}
+            label={a.label}
+            classification={a.classification}
+            levels={props.levels}
+            onLabel={props.onLabel}
+            onRelabel={props.onRelabel}
+            onDelete={props.onDelete}
+          />
         ) : (
           <p className="text-muted-foreground mt-1 pl-4 text-xs" data-testid="not-editable">
             Only {a.createdBy} or a supervisor can change this.
@@ -181,6 +238,9 @@ export function Sidebar(props: SidebarProps) {
   const aircraft = feed.snapshot?.tracks.length ?? 0;
   const linkState = collab.status === "connected" ? (collab.synced ? "Live" : "Syncing") : collab.status === "connecting" ? "Connecting" : "Offline";
   const airRegions = [...new Set(feed.scope.filter((s) => s.endsWith(":air")).map((s) => s.split(":")[0]!))];
+  const withheld = feed.snapshot?.tracks.filter((t) => t.redacted?.length).length ?? 0;
+  const level = roomLevel(room.classification);
+  const administered = collab.annotations.filter((a) => collab.accessOf(a).admin).length;
 
   const sections: Record<PanelId, () => ReactNode> = {
     operators: () => (
@@ -218,6 +278,12 @@ export function Sidebar(props: SidebarProps) {
             </Button>
           ))}
         </div>
+        {props.marking ? (
+          <label className="text-muted-foreground mt-2 flex items-center gap-2 text-xs">
+            Mark as
+            <LevelSelect label="Mark as" testId="mark-as" value={props.marking} options={props.drawable} onChange={props.onMarking} />
+          </label>
+        ) : null}
         {draft && draft.kind !== "point" && (
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <span className="text-muted-foreground text-xs">{draft.vertices.length} vertices. Double-click or Enter to finish, Esc to cancel.</span>
@@ -242,11 +308,13 @@ export function Sidebar(props: SidebarProps) {
                 key={a.id}
                 a={a}
                 selected={a.id === props.selectedId}
-                editable={canEditAnnotation(access, operator.id, a)}
+                editable={canEditAnnotation(collab.accessOf(a), operator.id, a)}
+                levels={relabelOptions(level, a.layer)}
                 selectedBy={collab.peers.filter((p) => p.selection === a.id).map((p) => p.operator)}
                 onSelect={() => props.onSelect(a.id === props.selectedId ? null : a.id)}
                 onDelete={props.onDelete}
                 onLabel={(label) => props.onLabel(a.id, label)}
+                onRelabel={(l) => props.onRelabel(a.id, l)}
               />
             ))}
           </ul>
@@ -262,9 +330,9 @@ export function Sidebar(props: SidebarProps) {
             size="xs"
             variant="outline"
             className="border-destructive/60 text-destructive"
-            disabled={collab.annotations.length === 0}
+            disabled={administered === 0}
             onClick={() => {
-              if (window.confirm(`Remove all ${collab.annotations.length} annotations from room ${room.name} for everyone?`)) props.onClearAll();
+              if (window.confirm(`Remove all ${administered} annotations from room ${room.name} for everyone?`)) props.onClearAll();
             }}
           >
             <Trash2 />
@@ -284,6 +352,11 @@ export function Sidebar(props: SidebarProps) {
         <p className="text-muted-foreground mt-1 text-xs" data-testid="air-scope">
           {airRegions.includes("outside") ? "All regions" : airRegions.map(regionLabel).join(", ")}
         </p>
+        {withheld > 0 ? (
+          <p className="text-muted-foreground mt-1 text-xs" data-testid="withheld-count">
+            Details of {withheld} aircraft are above your clearance and withheld.
+          </p>
+        ) : null}
         <p className="text-muted-foreground my-1.5 text-xs" data-testid="feed-status">
           {!feed.connected && "API unreachable, retrying. "}
           {status && (
@@ -301,7 +374,8 @@ export function Sidebar(props: SidebarProps) {
 
   return (
     <aside className="bg-card flex min-h-0 flex-col overflow-y-auto border-r" data-testid="sidebar">
-      <ClassificationBanner level={room.classification} />
+      {/* Marked with the highest classification of what's on screen. */}
+      <ClassificationBanner level={props.onScreen} />
       <header className="border-b px-4 py-3">
         <h1 className="mb-1.5 text-lg font-semibold tracking-wide">
           Nizam <span className="text-muted-foreground text-xs font-normal">operational map</span>
@@ -316,6 +390,9 @@ export function Sidebar(props: SidebarProps) {
           <Badge variant="outline" data-testid="room-access">
             {access.admin ? <Shield /> : access.draw ? <Pencil /> : <Eye />}
             {accessLabel(access)}
+          </Badge>
+          <Badge variant="secondary" data-testid="room-classification" title="The room's classification">
+            room {classificationLabel(room.classification)}
           </Badge>
           {room.region ? <Badge variant="secondary">{regionLabel(room.region)}</Badge> : null}
           {room.compartments?.map((c) => (

@@ -112,7 +112,7 @@ test("each operator sees the map their role, clearance, region and need-to-know 
   await expect(supervisor.getByTestId("profile")).toContainText("Supervisor · SECRET · All regions");
   await expect(supervisor.getByRole("toolbar", { name: "Drawing tools" })).toBeVisible();
   await expect(supervisor.getByTestId("supervision")).toBeVisible();
-  await expect(supervisor.getByTestId("classification")).toHaveText("UNCLASSIFIED");
+  await expect(supervisor.getByTestId("room-classification")).toHaveText("room UNCLASSIFIED");
 
   // Dana is a viewer: she follows the map but gets no tools, and keys do nothing.
   await expect(viewer.getByTestId("room-access")).toHaveText("Read only");
@@ -128,6 +128,7 @@ test("each operator sees the map their role, clearance, region and need-to-know 
   await expect(supervisor.getByRole("heading", { name: "Annotations (1)" })).toBeVisible();
   // She covers every region and is read into air: she sees aircraft.
   await expect(viewer.getByTestId("aircraft-count")).not.toHaveText("0");
+  await expect(viewer.getByTestId("classification")).toHaveText("UNCLASSIFIED");
 
   // Bilal (CONFIDENTIAL, northern region, air only) can't open the SECRET southern maritime room...
   await expect(northern.getByTestId("access-denied")).toBeVisible();
@@ -151,4 +152,61 @@ test("each operator sees the map their role, clearance, region and need-to-know 
   const body = (await res.json()) as { snapshot: { tracks: Array<{ lat: number }> } | null; scope: string[] };
   expect(body.scope).toEqual(["strait-north:air"]);
   expect(body.snapshot?.tracks.every((t) => t.lat >= 24)).toBe(true);
+});
+
+/** The operator's access token, for asking the API directly. */
+async function tokenOf(page: Page): Promise<string> {
+  const token = await page.evaluate(() => {
+    const key = Object.keys(sessionStorage).find((k) => k.startsWith("oidc.user:"));
+    return key ? (JSON.parse(sessionStorage.getItem(key)!) as { access_token: string }).access_token : null;
+  });
+  expect(token).not.toBeNull();
+  return token!;
+}
+
+test("labelled drawings and aircraft reach only operators cleared for them", async ({ browser }) => {
+  const url = roomUrl();
+  const secret = await (await browser.newContext()).newPage();
+  const confidential = await (await browser.newContext()).newPage();
+  const unclassified = await (await browser.newContext()).newPage();
+  await Promise.all([signIn(secret, url, "amira"), signIn(confidential, url, "bilal"), signIn(unclassified, url, "dana")]);
+  for (const page of [secret, confidential, unclassified]) await expect(page.getByTestId("collab-status")).toHaveText("Live");
+
+  // Amira (SECRET) marks a drawing SECRET: it goes in the room's SECRET layer,
+  // which only operators cleared for SECRET can open.
+  await expect(secret.getByTestId("mark-as")).toHaveValue("UNCLASSIFIED");
+  await secret.getByTestId("mark-as").selectOption("SECRET");
+  await secret.keyboard.press("p");
+  await clickMap(secret, 0.5, 0.5);
+  await expect(secret.getByRole("heading", { name: "Annotations (1)" })).toBeVisible();
+  await expect(secret.getByTestId("portion-mark")).toHaveText("(S)");
+
+  // Then an unclassified one, which everyone in the room sees.
+  await secret.getByTestId("mark-as").selectOption("UNCLASSIFIED");
+  await clickMap(secret, 0.3, 0.3);
+  await expect(secret.getByRole("heading", { name: "Annotations (2)" })).toBeVisible();
+  for (const page of [confidential, unclassified]) {
+    await expect(page.getByRole("heading", { name: "Annotations (1)" })).toBeVisible();
+    await expect(page.getByTestId("portion-mark")).toHaveText("(U)");
+  }
+  // Bilal (CONFIDENTIAL) may draw up to CONFIDENTIAL here, not SECRET.
+  await expect(confidential.getByTestId("mark-as").locator("option")).toHaveText(["UNCLASSIFIED", "CUI", "CONFIDENTIAL"]);
+
+  // The banner shows the highest label on screen: SECRET aircraft and the SECRET drawing for Amira.
+  await expect(secret.getByTestId("aircraft-count")).not.toHaveText("0");
+  await expect(secret.getByTestId("classification")).toHaveText("SECRET");
+  await expect(unclassified.getByTestId("classification")).toHaveText("UNCLASSIFIED");
+
+  // Dana (UNCLASSIFIED) gets no SECRET aircraft, and their callsigns (CUI) are withheld.
+  await expect(unclassified.getByTestId("withheld-count")).toBeVisible();
+  const get = async (page: Page) =>
+    (await (
+      await page.request.get("http://localhost:4000/api/tracks", { headers: { authorization: `Bearer ${await tokenOf(page)}` } })
+    ).json()) as { snapshot: { tracks: Array<{ callsign: string | null; classification: string; redacted?: string[] }> } | null; classification: string };
+  const amiraSees = await get(secret);
+  const danaSees = await get(unclassified);
+  expect(amiraSees.snapshot!.tracks.some((t) => t.classification === "SECRET")).toBe(true);
+  expect(danaSees.snapshot!.tracks.length).toBeLessThan(amiraSees.snapshot!.tracks.length);
+  expect(danaSees.snapshot!.tracks.every((t) => t.callsign === null && t.redacted?.includes("callsign"))).toBe(true);
+  expect(danaSees.classification).toBe("UNCLASSIFIED");
 });

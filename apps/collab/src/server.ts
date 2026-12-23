@@ -2,12 +2,21 @@ import { Database } from "@hocuspocus/extension-database";
 import { Server, type Connection } from "@hocuspocus/server";
 import type { Identity, TokenVerifier } from "@nizam/auth";
 import { roomAccess, type Authorizer } from "@nizam/authz";
-import { listAnnotations, operatorFor, roomFor, roomOfDocument, type Room, type RoomAccess } from "@nizam/core";
+import {
+  labelRange,
+  listAnnotations,
+  operatorFor,
+  parseMapDocument,
+  roomForDocument,
+  type MapDocument,
+  type Room,
+  type RoomAccess,
+} from "@nizam/core";
 import { loadDocumentState, storeDocumentState, type Pool } from "@nizam/db";
 import { applyCorrections, reviewUpdate, type Correction } from "./guard";
 
-/** Map documents are named like "map-default" or "op-sentinel-2". */
-export const DOCUMENT_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
+/** Map documents are named like "map-default", or "map-default.secret" for a classified layer (Plan 06). */
+export const DOCUMENT_NAME = /^[a-z0-9][a-z0-9-]{0,62}(\.[a-z_]{1,16})?$/;
 
 /** Close reason sent when an operator's token runs out without a refresh. The web app looks for it. */
 export const SESSION_EXPIRED = "Session expired";
@@ -18,7 +27,9 @@ export const ACCESS_REVOKED = "Access to this room was withdrawn";
 /** What each authenticated connection carries. */
 export interface CollabContext {
   user: Identity;
+  /** The room or layer, as the policies see it (a layer is classified at its level). */
   room: Room;
+  document: MapDocument;
   /** What the policies allow this operator here, checked on connect and on every renewed token. */
   access: RoomAccess;
 }
@@ -89,16 +100,19 @@ export function createCollabServer(opts: CollabServerOptions): Server {
     }
   };
   /** Room access from the policies. Fails closed: no decision means no access. */
-  const authorize = async (user: Identity, documentName: string): Promise<{ room: Room; access: RoomAccess }> => {
-    const room = roomFor(roomOfDocument(documentName));
+  const authorize = async (user: Identity, documentName: string): Promise<{ room: Room; document: MapDocument; access: RoomAccess }> => {
+    const document = parseMapDocument(documentName);
+    const room = roomForDocument(document);
     let access: RoomAccess;
     try {
       access = await roomAccess(opts.authorizer, user, room);
     } catch (err) {
       throw deny(documentName, err instanceof Error ? err.message : String(err));
     }
-    if (!access.read) throw deny(documentName, `${user.username} may not open room "${room.name}"`);
-    return { room, access };
+    if (!access.read) {
+      throw deny(documentName, `${user.username} may not open ${document.layer ? `the ${document.layer} layer of room` : "room"} "${room.name}"`);
+    }
+    return { room, document, access };
   };
 
   // Corrections owed for the message a connection is handling (see guard.ts).
@@ -136,10 +150,10 @@ export function createCollabServer(opts: CollabServerOptions): Server {
      */
     async onAuthenticate({ token, documentName, connectionConfig }): Promise<CollabContext> {
       const user = await verify(token, documentName);
-      const { room, access } = await authorize(user, documentName);
+      const { room, document, access } = await authorize(user, documentName);
       connectionConfig.readOnly = !access.draw;
       log(`${user.username} joined ${documentName} (${access.admin ? "admin" : access.draw ? "draw" : "read only"})`);
-      return { user, room, access };
+      return { user, room, document, access };
     },
 
     async connected({ connection, context }) {
@@ -154,12 +168,12 @@ export function createCollabServer(opts: CollabServerOptions): Server {
     async onTokenSync({ token, connection, context, documentName }): Promise<CollabContext> {
       const user = await verify(token, documentName);
       if (user.sub !== context.user.sub) throw deny(documentName, "token belongs to a different operator");
-      const { room, access } = await authorize(user, documentName).catch((err: unknown) => {
+      const { room, document, access } = await authorize(user, documentName).catch((err: unknown) => {
         throw { reason: ACCESS_REVOKED, code: 4403, cause: err };
       });
       connection.readOnly = !access.draw;
       watchExpiry(connection, user);
-      return { user, room, access };
+      return { user, room, document, access };
     },
 
     /**
@@ -171,7 +185,7 @@ export function createCollabServer(opts: CollabServerOptions): Server {
       // y-protocols sync: 1 = SyncStep2 (catch-up), 2 = update.
       if ((type !== 1 && type !== 2) || connection.readOnly || !context?.user) return;
       const author = operatorFor(context.user);
-      const corrections = reviewUpdate(document, payload, author, context.access);
+      const corrections = reviewUpdate(document, payload, author, context.access, labelRange(context.document));
       if (corrections.length > 0) pending.set(connection, corrections);
     },
 
@@ -201,7 +215,8 @@ export function createCollabServer(opts: CollabServerOptions): Server {
         fetch: async ({ documentName }) => loadDocumentState(opts.pool, documentName),
         store: async ({ documentName, state, document }) => {
           const annotations = listAnnotations(document);
-          await storeDocumentState(opts.pool, documentName, state, annotations);
+          // Unlabelled annotations (from before Plan 06) count as the document's level.
+          await storeDocumentState(opts.pool, documentName, state, annotations, labelRange(parseMapDocument(documentName)).max);
           log(`stored ${documentName} (${annotations.length} annotations, ${state.byteLength} bytes)`);
         },
       }),

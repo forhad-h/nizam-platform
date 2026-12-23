@@ -4,6 +4,10 @@
 #   draw   add annotations and change their own (operators, supervisors)
 #   admin  change or remove anyone's annotations (supervisors)
 # Anyone else is refused the room.
+#
+# A room's classified layers (Plan 06: annotations labelled above the room,
+# in their own documents) are asked about as rooms classified at the layer's
+# level, so the same rules decide who sees them.
 
 apiVersion: api.cerbos.dev/v1
 resourcePolicy:

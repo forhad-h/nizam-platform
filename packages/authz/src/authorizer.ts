@@ -1,6 +1,6 @@
 import { HTTP } from "@cerbos/http";
 import type { Identity } from "@nizam/auth";
-import { ROOM_ACTIONS, type Room, type RoomAccess } from "@nizam/core";
+import { ROOM_ACTIONS, type Level, type Room, type RoomAccess } from "@nizam/core";
 
 /** Cerbos on its default local port (see docker-compose.yml). */
 export const DEFAULT_CERBOS_URL = "http://localhost:3592";
@@ -9,13 +9,20 @@ export function cerbosUrlFromEnv(env: NodeJS.ProcessEnv = process.env): string {
   return (env.CERBOS_URL || DEFAULT_CERBOS_URL).replace(/\/$/, "");
 }
 
-/** A slice of the live picture: one region of one compartment, e.g. strait-north / air. */
+/**
+ * A slice of the live picture: one region of one compartment, e.g.
+ * strait-north / air, and optionally one security label within it (Plan 06),
+ * e.g. the SECRET tracks or fields in strait-north / air.
+ */
 export interface TrackSlice {
   region: string;
   compartment: string;
+  /** Unlabelled slices are asked about as UNCLASSIFIED. */
+  classification?: Level;
 }
 
-export const sliceKey = (s: TrackSlice): string => `${s.region}:${s.compartment}`;
+/** "strait-north:air", or "strait-north:air:SECRET" for a labelled slice. */
+export const sliceKey = (s: TrackSlice): string => `${s.region}:${s.compartment}${s.classification ? `:${s.classification}` : ""}`;
 
 /**
  * Thrown when no decision could be had (the policy decision point is down or
@@ -35,7 +42,7 @@ export class AuthzUnavailable extends Error {
 export interface Authorizer {
   /** What the operator may do in each room, keyed by room name. */
   rooms(user: Identity, rooms: readonly Room[]): Promise<Map<string, RoomAccess>>;
-  /** The slices of the picture the operator may view, as sliceKey()s. */
+  /** The slices of the picture (labelled or not) the operator may view, as sliceKey()s. */
   trackSlices(user: Identity, slices: readonly TrackSlice[]): Promise<Set<string>>;
 }
 
@@ -116,8 +123,7 @@ export function createCerbosAuthorizer(opts: CerbosAuthorizerOptions): Authorize
               resource: {
                 kind: "track",
                 id: sliceKey(slice),
-                // Live ADS-B is public data; Plan 06 labels individual tracks.
-                attr: { classification: "UNCLASSIFIED", region: slice.region, compartments: [slice.compartment] },
+                attr: { classification: slice.classification ?? "UNCLASSIFIED", region: slice.region, compartments: [slice.compartment] },
               },
               actions: ["view"],
             })),

@@ -1,7 +1,7 @@
 import { classificationLabel, classificationTone } from "@/lib/access";
 import { cn } from "@/lib/utils";
 
-/** The room's classification across the top, as on any classified display. */
+/** The classification across the top, as on any classified display: the highest of what's on screen. */
 export function ClassificationBanner({ level, className }: { level: string | undefined; className?: string }) {
   return (
     <div

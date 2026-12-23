@@ -77,7 +77,13 @@ They live in the Keycloak realm `nizam`, defined in [`infra/keycloak/nizam-realm
 
 - **Collaboration server:** asks Cerbos when a map is opened and again with every renewed token. No read access: the map is refused. Read only: the connection is read-only, so edits never leave the browser. Without admin rights, changes to other operators' annotations are undone by the server and new annotations are stamped with their real author.
 - **API:** `/api/tracks` and the stream carry only the aircraft in regions and compartments the operator may view; `/api/rooms` lists the rooms they may open with their rights there; `/api/me` shows the attributes the policies see.
-- **Web app:** checks access before joining a room, shows a "no access" page with the rooms the operator can open, and builds the sidebar from their rights: drawing tools for operators, a supervision panel for supervisors, the air picture for those read into air, and the room's classification across the top.
+- **Web app:** checks access before joining a room, shows a "no access" page with the rooms the operator can open, and builds the sidebar from their rights: drawing tools for operators, a supervision panel for supervisors, the air picture for those read into air, and the classification of what's on screen across the top.
+
+**How classification works.** Labels use the codes all five platforms share: UNCLASSIFIED, CUI, CONFIDENTIAL, SECRET, TOP_SECRET. An operator may read anything labelled at or below their clearance, never above it ("no read up"); Cerbos decides, with the same checks as above.
+
+- **Aircraft:** a feed may label a track and its fields, and the classification guide in `packages/core/src/track-labels.ts` raises labels per feed. In the synthetic feed every fourth aircraft is SECRET and callsigns and origins are CUI. The API leaves out tracks above an operator's clearance and withholds fields above it (they arrive as null, listed in `redacted`); each track and the whole answer carry the highest label actually sent. So dana sees fewer aircraft and no callsigns, and the popup says which details are withheld.
+- **Drawings:** each annotation has a label, picked with **Mark as** when drawing (it starts at the room's classification). Labels up to the room's classification live in the room's map; higher ones go in a separate layer of the room for that level, which only operators cleared for it can open. The collab server refuses a label above the map it's written to. In the open room, amira can mark a drawing SECRET; chen sees it, bilal and dana don't.
+- **Banner:** the strip across the top shows the highest classification on screen (the room's own, the drawings shown and the aircraft shown), as on any classified display; the room's own classification is in the header.
 
 Policies reload when edited. `pnpm policies:test` runs the policy tests in `infra/cerbos/policies/tests` (needs Docker).
 

@@ -34,6 +34,13 @@ const baseFields = {
    * count as their document's level (see annotationLevel).
    */
   classification: levelSchema.optional(),
+  /**
+   * What the annotation is for (Plan 08). A "geofence" area raises an alert
+   * when a track the operator can see enters it.
+   */
+  role: z.enum(["geofence"]).optional(),
+  /** How loud a geofence's alerts are. */
+  severity: z.enum(["info", "warning", "critical"]).optional(),
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),
 };
@@ -118,7 +125,10 @@ export function addAnnotation(doc: Y.Doc, input: NewAnnotation, now = Date.now()
   return annotation;
 }
 
-export type AnnotationPatch = Partial<Pick<Annotation, "label" | "color" | "coordinates" | "classification">>;
+export type AnnotationPatch = Partial<Pick<Annotation, "label" | "color" | "coordinates" | "classification" | "role" | "severity">>;
+
+export const SEVERITIES = ["info", "warning", "critical"] as const;
+export type Severity = (typeof SEVERITIES)[number];
 
 /** An annotation's label; unlabelled ones (from before Plan 06) take their document's level. */
 export function annotationLevel(a: Pick<Annotation, "classification">, documentLevel: Level): Level {
@@ -180,7 +190,7 @@ export interface AnnotationFeature {
   type: "Feature";
   id: string;
   geometry: AnnotationGeometry;
-  properties: { id: string; kind: AnnotationKind; label: string; color: string; createdBy: string };
+  properties: { id: string; kind: AnnotationKind; label: string; color: string; createdBy: string; geofence: boolean };
 }
 
 export function annotationsToFeatureCollection(annotations: Annotation[]): {
@@ -199,6 +209,7 @@ export function annotationsToFeatureCollection(annotations: Annotation[]): {
         label: a.label,
         color: a.color,
         createdBy: a.createdBy,
+        geofence: a.role === "geofence",
       },
     })),
   };

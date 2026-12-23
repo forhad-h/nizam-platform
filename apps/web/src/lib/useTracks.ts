@@ -9,6 +9,8 @@ import {
   type BBox,
   type FeedStatus,
   type Level,
+  alertSchema,
+  type Alert,
   type QuakeSnapshot,
   type TrackSnapshot,
 } from "@nizam/core";
@@ -50,9 +52,14 @@ export interface TrackFeed {
   /** The highest label among the tracks received. */
   classification: Level;
   quakes: QuakeFeed | null;
+  /** Geofence alerts this operator may see, newest first (Plan 08). */
+  alerts: Alert[];
 }
 
 class Unauthorized extends Error {}
+
+/** How many geofence alerts the panel keeps. */
+const MAX_ALERTS = 30;
 
 const sameScope = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
@@ -71,6 +78,7 @@ export function useTracks(getAccessToken: () => Promise<string>): TrackFeed {
     scope: [],
     classification: "UNCLASSIFIED",
     quakes: null,
+    alerts: [],
   });
 
   useEffect(() => {
@@ -110,6 +118,19 @@ export function useTracks(getAccessToken: () => Promise<string>): TrackFeed {
             const { value, done } = await reader.read();
             if (done) break;
             for (const e of parse(value)) {
+              if (e.event === "alerts" || e.event === "alert") {
+                const body = JSON.parse(e.data) as unknown;
+                const list = e.event === "alerts" ? z.object({ alerts: z.array(alertSchema) }).safeParse(body) : z.array(alertSchema).safeParse([body]);
+                const incoming = list.success ? (Array.isArray(list.data) ? list.data : list.data.alerts) : [];
+                if (incoming.length > 0) {
+                  setFeed((f) => {
+                    const known = new Set(f.alerts.map((a) => a.id));
+                    const merged = [...incoming.filter((a) => !known.has(a.id)), ...f.alerts].sort((a, b) => b.time - a.time);
+                    return { ...f, alerts: merged.slice(0, MAX_ALERTS) };
+                  });
+                }
+                continue;
+              }
               if (e.event === "quakes") {
                 const q = quakesPayloadSchema.safeParse(JSON.parse(e.data));
                 // Keep the last earthquakes while the feed is down.

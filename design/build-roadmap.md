@@ -63,12 +63,12 @@ Security labels on the shared codes (UNCLASSIFIED, CUI, CONFIDENTIAL, SECRET, TO
 PostGIS `tracks` and `track_observations` tables from the README schema (the duplicate column fixed: `classification` is the identity class, `security_label` the label). Observations become a TimescaleDB hypertable where the database has the extension; plain PostGIS works without it. The API records every poll of the air picture (the labelled track as received, so reads redact exactly like the live picture), keeps 24 hours by default (`TRACK_HISTORY_HOURS`), and serves an aircraft's recent path (`/api/tracks/:source/:id/history`), which the map draws as a trail when an aircraft is clicked. Earthquakes come from a USGS summary feed read with `bayt-al-hikma/usgs` (conditional GET), polled like the air picture and sent on the same stream; they are open information (no compartment, still limited by region, role and label) and show in a Hazards panel. The source interface and poller are generic over feeds (`FeedSource`, `FeedPoller`). AIS waits for the shared AISStream parser in bayt-al-hikma.
 
 **⬜ 07. al-Idrisi integration and event backbone**
-An `IdrisiSource` that consumes al-Idrisi's normalized track stream (NATS JetStream or Kafka, matching what idrisi-platform chooses). Direct adapters stay as a fallback for standalone mode. Coalition multi-tenancy: per-tenant data isolation with Postgres row-level security.
+An `IdrisiSource` that consumes al-Idrisi's normalized track stream. al-Idrisi publishes position event v1 on the Redis stream `idrisi.tracks` (its Plan 08); a reader for that stream is general-purpose (Ibn Sina reads upstream tracks too), so it goes into bayt-al-hikma first and this plan waits for it. Direct adapters stay as a fallback for standalone mode. Coalition multi-tenancy: per-tenant data isolation with Postgres row-level security.
 
 ### Phase 3: Track correlation and fusion
 
-**⬜ 08. Geofences and alerts**
-Geofences are drawn as annotations with a "geofence" role; the server evaluates live tracks against them in PostGIS and pushes alerts (severity-based fan-out) to the operators who can see them.
+**✅ 08. Geofences and alerts**
+Any area becomes a geofence from its editor, with a severity (info, warning, critical); it keeps its label and lives in its room's map or classified layer like any annotation. The projection gains `role` and `severity`. On every poll the API reads the geofences and checks the tracks with the index every platform shares (`bayt-al-hikma/geofence`: H3 covering, then an exact point-in-polygon test), raising one alert per entry. Each alert goes only to operators who may read the map the geofence is drawn on and may see the track, which arrives redacted like the live picture; the alert is marked with the higher of the two labels. Alerts come on the live stream and `GET /api/alerts`, and show in an Alerts panel.
 
 **⬜ 09. Track fusion service**
 Python (FastAPI) service doing probabilistic data association across sources, with per-source confidence scoring. Emits fused tracks in the same `Track` shape.

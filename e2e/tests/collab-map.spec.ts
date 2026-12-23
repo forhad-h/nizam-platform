@@ -240,3 +240,38 @@ test("earthquakes and aircraft history follow the same rules", async ({ browser 
     )
     .toBeGreaterThan(1);
 });
+
+test("an area made a geofence raises alerts for the aircraft each operator may see", async ({ browser }) => {
+  const url = roomUrl();
+  const supervisor = await (await browser.newContext()).newPage();
+  const viewer = await (await browser.newContext()).newPage();
+  await Promise.all([signIn(supervisor, url, "amira"), signIn(viewer, url, "dana")]);
+  await expect(supervisor.getByTestId("collab-status")).toHaveText("Live");
+
+  // Amira draws an area over most of the map and makes it a critical geofence.
+  await supervisor.keyboard.press("g");
+  await clickMap(supervisor, 0.08, 0.08);
+  await clickMap(supervisor, 0.92, 0.08);
+  await clickMap(supervisor, 0.92, 0.92);
+  await clickMap(supervisor, 0.08, 0.92);
+  await supervisor.keyboard.press("Enter");
+  await supervisor.keyboard.press("Escape");
+  await supervisor.getByText("Untitled area").click();
+  await supervisor.getByLabel("Label").fill("Watch box");
+  await supervisor.getByLabel("Label").press("Enter");
+  await supervisor.getByTestId("geofence").selectOption("critical");
+  await expect(viewer.getByTestId("annotations")).toContainText("Geofence");
+
+  // Aircraft inside raise alerts: Amira sees them, and so does Dana, minus what's above her clearance.
+  await expect(supervisor.getByTestId("alerts")).toContainText("entered Watch box", { timeout: 20_000 });
+  await expect(viewer.getByTestId("alerts")).toContainText("entered Watch box", { timeout: 20_000 });
+  const alertsOf = async (page: Page) =>
+    (
+      (await (
+        await page.request.get("http://localhost:4000/api/alerts", { headers: { authorization: `Bearer ${await tokenOf(page)}` } })
+      ).json()) as { alerts: Array<{ severity: string; track: { classification: string; callsign: string | null } }> }
+    ).alerts;
+  const danas = await alertsOf(viewer);
+  expect(danas.length).toBeGreaterThan(0);
+  expect(danas.every((a) => a.severity === "critical" && a.track.classification === "UNCLASSIFIED" && a.track.callsign === null)).toBe(true);
+});

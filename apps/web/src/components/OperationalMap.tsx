@@ -81,6 +81,14 @@ function installLayers(map: MapLibreMap) {
     layout: { "line-join": "round", "line-cap": "round" },
     paint: { "line-color": ["get", "color"], "line-width": 2.5 },
   });
+  // Geofences: a dashed red edge over their own colour.
+  map.addLayer({
+    id: "annotations-geofence",
+    type: "line",
+    source: "annotations",
+    filter: ["==", ["get", "geofence"], true],
+    paint: { "line-color": "#e63946", "line-width": 2, "line-dasharray": [3, 2], "line-offset": -3 },
+  });
   map.addLayer({
     id: "annotations-point",
     type: "circle",
@@ -634,6 +642,10 @@ function MapView({
         onRelabel={(id, classification) => {
           const doc = collab.docOf(id);
           if (doc && mayEdit(id)) updateAnnotation(doc, id, { classification });
+        }}
+        onGeofence={(id, severity) => {
+          const doc = collab.docOf(id);
+          if (doc && mayEdit(id)) updateAnnotation(doc, id, severity ? { role: "geofence", severity } : { role: undefined, severity: undefined });
         }}
         drawable={drawable}
         marking={marking}

@@ -56,6 +56,9 @@ importers:
       '@nizam/feeds':
         specifier: workspace:*
         version: link:../../packages/feeds
+      bayt-al-hikma:
+        specifier: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.8.0/bayt-al-hikma-0.8.0.tgz
+        version: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.8.0/bayt-al-hikma-0.8.0.tgz
       fastify:
         specifier: ^5.12.10
         version: 5.12.10

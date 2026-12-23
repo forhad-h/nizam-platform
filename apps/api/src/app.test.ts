@@ -1,11 +1,12 @@
 import { createTestIssuer } from "@nizam/auth/testing";
 import type { Authorizer } from "@nizam/authz";
 import { createStaticAuthorizer, createUnavailableAuthorizer } from "@nizam/authz/testing";
-import { dominates, isLevel, regionOf, type Track } from "@nizam/core";
+import { dominates, isLevel, regionOf, type Alert, type Track } from "@nizam/core";
 import { FeedPoller, SyntheticQuakeSource, SyntheticSource, TrackPoller } from "@nizam/feeds";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApi, type HistoryPayload, type QuakesPayload, type RoomEntry, type TracksPayload } from "./app";
 import { loadConfig } from "./config";
+import { GeofenceWatcher } from "./geofences";
 
 const bbox = { minLat: 22, minLon: 119, maxLat: 26, maxLon: 122 };
 
@@ -248,6 +249,42 @@ describe("api authorization", async () => {
     const { app } = await setup();
     expect((await app.inject({ url: "/api/quakes", headers: await as() })).statusCode).toBe(404);
     expect((await app.inject({ url: "/api/tracks/synthetic/syn00000/history", headers: await as() })).statusCode).toBe(404);
+  });
+
+  it("sends each operator only the geofence alerts on maps and tracks they may see", async () => {
+    const watcher = new GeofenceWatcher();
+    const poller = new TrackPoller({ source: new SyntheticSource(4, 1, () => 1_000), bbox, intervalMs: 60_000 });
+    const app = await buildApi({
+      poller,
+      bbox,
+      alerts: watcher,
+      verifier: issuer.verifier("nizam-api"),
+      // May read a map when cleared for it.
+      authorizer: createStaticAuthorizer({
+        room: (user, room) => {
+          const read = isLevel(user.clearance) && dominates(user.clearance, room.classification);
+          return { read, draw: read, admin: false };
+        },
+      }),
+    });
+    cleanups.push(() => poller.stop(), () => app.close());
+    const square = { type: "Polygon" as const, coordinates: [[[119, 22], [122, 22], [122, 26], [119, 26], [119, 22]]] as Array<Array<[number, number]>> };
+    watcher.setGeofences([
+      { document: "map-default", id: "open", label: "Open box", severity: "warning", classification: "UNCLASSIFIED", polygon: square, updatedAt: 1 },
+      { document: "map-default.secret", id: "hidden", label: "Hidden box", severity: "critical", classification: "SECRET", polygon: square, updatedAt: 1 },
+    ]);
+    const tracks = (await new SyntheticSource(4, 1, () => 1_000).fetch(bbox)).tracks; // syn00003 is SECRET
+    watcher.evaluate(tracks);
+
+    const alertsFor = async (clearance: string) =>
+      ((await app.inject({ url: "/api/alerts", headers: await as({ clearance }) })).json() as { alerts: Alert[] }).alerts;
+    const secret = await alertsFor("SECRET");
+    expect(secret).toHaveLength(8);
+    const low = await alertsFor("UNCLASSIFIED");
+    // Not the SECRET map's alerts, nor the SECRET aircraft's; callsigns withheld.
+    expect(low.map((a) => a.geofence.id).every((id) => id === "open")).toBe(true);
+    expect(low.map((a) => a.track.id).sort()).toEqual(["syn00000", "syn00001", "syn00002"]);
+    expect(low.every((a) => a.track.callsign === null && a.classification === "UNCLASSIFIED")).toBe(true);
   });
 
   it("lists the rooms an operator may open, with their rights", async () => {

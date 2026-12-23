@@ -1,5 +1,14 @@
 import { parseBBox, type BBox } from "@nizam/core";
-import { OpenSkySource, SyntheticQuakeSource, SyntheticSource, UsgsQuakeSource, type QuakeSource, type TrackSource } from "@nizam/feeds";
+import {
+  FusedSource,
+  OpenSkySource,
+  SyntheticQuakeSource,
+  SyntheticRadarSource,
+  SyntheticSource,
+  UsgsQuakeSource,
+  type QuakeSource,
+  type TrackSource,
+} from "@nizam/feeds";
 
 /** Taiwan Strait, the example region from the spec; 12 sq deg, one OpenSky credit per request. */
 export const DEFAULT_BBOX = "22,119,26,122";
@@ -34,8 +43,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     source = opensky;
     // Anonymous OpenSky allows ~400 requests a day; an account allows ~4000.
     defaultInterval = opensky.authenticated ? 30_000 : 120_000;
+  } else if (kind === "fusion") {
+    // Track fusion (Plan 09): synthetic ADS-B and exercise radar, merged by the fusion service.
+    const aircraft = new SyntheticSource(Number(env.SYNTHETIC_AIRCRAFT ?? 24));
+    source = new FusedSource({ sources: [aircraft, new SyntheticRadarSource(aircraft)], url: env.FUSION_URL || "http://localhost:8090" });
+    defaultInterval = 5_000;
   } else {
-    throw new Error(`Unknown TRACK_SOURCE "${kind}" (expected "opensky" or "synthetic")`);
+    throw new Error(`Unknown TRACK_SOURCE "${kind}" (expected "opensky", "synthetic" or "fusion")`);
   }
 
   const pollIntervalMs = Number(env.TRACK_POLL_INTERVAL_MS ?? defaultInterval);

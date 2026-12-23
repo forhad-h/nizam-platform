@@ -20,6 +20,10 @@ export const CLASSIFICATION_GUIDE: Readonly<Record<string, GuideEntry>> = {
   // Exercise traffic: who is flying is Controlled Unclassified Information (CUI). The source also
   // marks some aircraft SECRET (see SyntheticSource).
   synthetic: { track: "UNCLASSIFIED", fields: { callsign: "CUI", country: "CUI" } },
+  // Exercise radar plots (no identity fields), and what the fusion makes of
+  // the feeds: a fused track carries the highest label of its reports.
+  "synthetic-radar": { track: "UNCLASSIFIED", fields: {} },
+  fusion: { track: "UNCLASSIFIED", fields: {} },
   // Earthquakes, public.
   usgs: { track: "UNCLASSIFIED", fields: {} },
   "synthetic-quakes": { track: "UNCLASSIFIED", fields: {} },

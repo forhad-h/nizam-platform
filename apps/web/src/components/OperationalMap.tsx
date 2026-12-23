@@ -197,6 +197,12 @@ function trackPopupHtml(t: Track): string {
       <dt>Speed</dt><dd>${withheld("velocityMps") ? WITHHELD : formatSpeed(t.velocityMps)}</dd>
       <dt>Heading</dt><dd>${withheld("headingDeg") ? WITHHELD : formatHeading(t.headingDeg)}</dd>
       ${withheld("country") ? `<dt>Origin</dt><dd>${WITHHELD}</dd>` : t.country ? `<dt>Origin</dt><dd>${esc(t.country)}</dd>` : ""}
+      ${
+        t.confidence !== undefined
+          ? `<dt>Confidence</dt><dd>${Math.round(t.confidence * 100)}%</dd>
+             <dt>Seen by</dt><dd>${esc([...new Set((t.contributors ?? []).map((c) => c.source))].join(", ") || t.source)}</dd>`
+          : ""
+      }
       <dt>Marking</dt><dd>${levelLabel(level)}</dd>
     </dl>
     ${t.redacted?.length ? `<p class="withheld-note">Some details are above your clearance.</p>` : ""}`;

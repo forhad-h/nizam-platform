@@ -6,6 +6,7 @@ import {
   portion,
   SEVERITIES,
   type AnnotationKind,
+  type AnomalyKind,
   type Level,
   type Operator,
   type RoomAccess,
@@ -42,6 +43,11 @@ const TOOLS: Array<{ mode: Mode; label: string; key: string; icon: ReactNode }> 
 ];
 
 const KIND_LABEL: Record<AnnotationKind, string> = { point: "Point", line: "Line", polygon: "Area" };
+const ANOMALY_TEXT: Record<AnomalyKind, string> = {
+  course_change: "changed course sharply",
+  went_dark: "went dark",
+  feed_silent: "fell silent",
+};
 
 interface SidebarProps {
   room: RoomInfo;
@@ -411,7 +417,7 @@ export function Sidebar(props: SidebarProps) {
       </Section>
     ),
     alerts: () => (
-      <Section title={`Alerts (${feed.alerts.length})`} key="alerts">
+      <Section title={`Alerts (${feed.alerts.length + feed.anomalies.length})`} key="alerts">
         {feed.alerts.length === 0 ? (
           <p className="text-muted-foreground text-xs">No geofence alerts. Make an area a geofence to watch it.</p>
         ) : (
@@ -431,6 +437,27 @@ export function Sidebar(props: SidebarProps) {
             ))}
           </ul>
         )}
+        {feed.anomalies.length > 0 ? (
+          <>
+            <p className="text-muted-foreground mt-2 mb-1 text-xs font-medium">Anomalies ({feed.anomalies.length})</p>
+            <ul className="max-h-48 space-y-1 overflow-y-auto" data-testid="anomalies">
+              {feed.anomalies.map((an) => (
+                <li key={an.id} className="text-xs" data-kind={an.kind}>
+                  <Badge variant={an.severity === "critical" ? "destructive" : an.severity === "warning" ? "warning" : "secondary"} className="mr-1.5">
+                    {an.severity}
+                  </Badge>
+                  <span className="text-muted-foreground">{portion(an.classification)} </span>
+                  {an.track ? `${an.track.callsign ?? an.track.id.toUpperCase()} ` : `Feed ${an.source} `}
+                  {ANOMALY_TEXT[an.kind]}
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · {an.detail} · {ago(now - an.time)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
       </Section>
     ),
     hazards: () => {

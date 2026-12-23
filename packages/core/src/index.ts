@@ -7,3 +7,4 @@ export * from "./classification";
 export * from "./track-labels";
 export * from "./quakes";
 export * from "./alerts";
+export * from "./anomalies";

@@ -10,7 +10,9 @@ import {
   type FeedStatus,
   type Level,
   alertSchema,
+  anomalySchema,
   type Alert,
+  type Anomaly,
   type QuakeSnapshot,
   type TrackSnapshot,
 } from "@nizam/core";
@@ -54,6 +56,8 @@ export interface TrackFeed {
   quakes: QuakeFeed | null;
   /** Geofence alerts this operator may see, newest first (Plan 08). */
   alerts: Alert[];
+  /** Anomalies on tracks this operator may see, newest first (Plan 10). */
+  anomalies: Anomaly[];
 }
 
 class Unauthorized extends Error {}
@@ -79,6 +83,7 @@ export function useTracks(getAccessToken: () => Promise<string>): TrackFeed {
     classification: "UNCLASSIFIED",
     quakes: null,
     alerts: [],
+    anomalies: [],
   });
 
   useEffect(() => {
@@ -127,6 +132,19 @@ export function useTracks(getAccessToken: () => Promise<string>): TrackFeed {
                     const known = new Set(f.alerts.map((a) => a.id));
                     const merged = [...incoming.filter((a) => !known.has(a.id)), ...f.alerts].sort((a, b) => b.time - a.time);
                     return { ...f, alerts: merged.slice(0, MAX_ALERTS) };
+                  });
+                }
+                continue;
+              }
+              if (e.event === "anomalies" || e.event === "anomaly") {
+                const body = JSON.parse(e.data) as unknown;
+                const list = e.event === "anomalies" ? z.object({ anomalies: z.array(anomalySchema) }).safeParse(body) : z.array(anomalySchema).safeParse([body]);
+                const incoming = list.success ? (Array.isArray(list.data) ? list.data : list.data.anomalies) : [];
+                if (incoming.length > 0) {
+                  setFeed((f) => {
+                    const known = new Set(f.anomalies.map((a) => a.id));
+                    const merged = [...incoming.filter((a) => !known.has(a.id)), ...f.anomalies].sort((a, b) => b.time - a.time);
+                    return { ...f, anomalies: merged.slice(0, MAX_ALERTS) };
                   });
                 }
                 continue;

@@ -275,3 +275,13 @@ test("an area made a geofence raises alerts for the aircraft each operator may s
   expect(danas.length).toBeGreaterThan(0);
   expect(danas.every((a) => a.severity === "critical" && a.track.classification === "UNCLASSIFIED" && a.track.callsign === null)).toBe(true);
 });
+
+test("aircraft that turn back or go dark show as anomalies", async ({ browser }) => {
+  // The synthetic feed turns one aircraft back every minute and silences another for 45 s every 135 s.
+  test.setTimeout(180_000);
+  const page = await (await browser.newContext()).newPage();
+  await signIn(page, roomUrl(), "amira");
+  const anomalies = page.getByTestId("anomalies");
+  await expect(anomalies.locator('[data-kind="course_change"]').first()).toContainText("changed course sharply", { timeout: 90_000 });
+  await expect(anomalies.locator('[data-kind="went_dark"]').first()).toContainText("went dark", { timeout: 150_000 });
+});

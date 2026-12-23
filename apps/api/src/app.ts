@@ -13,6 +13,7 @@ import {
   roomFor,
   roomForDocument,
   type Alert,
+  type Anomaly,
   type BBox,
   type FeedStatus,
   type Level,
@@ -78,6 +79,8 @@ export interface BuildApiOptions {
   authorizer: Authorizer;
   /** Earthquakes (Plan 06b), when switched on. */
   quakes?: FeedPoller<QuakeSnapshot>;
+  /** Unusual behaviour on the live picture (Plan 10), when switched on. */
+  anomalies?: { recent(): readonly Anomaly[]; subscribe(listener: (a: Anomaly) => void): () => void };
   /** Tracks entering geofences (Plan 08), when switched on. */
   alerts?: AlertSource;
   /** A track's recorded reports since a time (epoch ms), from the track store (Plan 06b). */
@@ -139,6 +142,15 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
   };
   const visibleAlerts = async (filter: ReturnType<typeof alertFilter>, limit = 50) =>
     (await Promise.all((opts.alerts?.recent() ?? []).slice(-limit).map(filter))).filter((a): a is Alert => a !== null);
+
+  /** An anomaly as one operator may see it: about a track they may see (redacted), or a feed when they see any of the picture. */
+  const anomalyFor = (view: TrackView) => (a: Anomaly): Anomaly | null => {
+    if (!a.track) return view.scope.length > 0 ? a : null;
+    const [track] = view.tracks([a.track]);
+    return track ? { ...a, track, classification: track.classification ?? "UNCLASSIFIED" } : null;
+  };
+  const visibleAnomalies = (view: TrackView, limit = 50) =>
+    (opts.anomalies?.recent() ?? []).slice(-limit).flatMap((a) => anomalyFor(view)(a) ?? []);
 
   // Open SSE streams, ended when the server shuts down.
   const streams = new Set<() => void>();
@@ -221,6 +233,12 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
     return { alerts: await visibleAlerts(alertFilter(request.operator!, await viewFor(request.operator!))) };
   });
 
+  /** The latest anomalies on the picture this operator may see, oldest first. */
+  app.get("/api/anomalies", async (request, reply) => {
+    if (!opts.anomalies) return reply.code(404).send({ error: "anomaly detection is switched off" });
+    return { anomalies: visibleAnomalies(await viewFor(request.operator!)) };
+  });
+
   /** Earthquakes in the regions this operator covers. */
   app.get("/api/quakes", async (request, reply) => {
     if (!opts.quakes) return reply.code(404).send({ error: "earthquakes are switched off" });
@@ -280,6 +298,16 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
     const sendQuakes = (data: QuakesPayload) => res.write(`event: quakes\ndata: ${JSON.stringify(data)}\n\n`);
     if (opts.quakes) sendQuakes(quakesPayload(view));
     const unsubscribeQuakes = opts.quakes?.subscribe((snapshot, status) => sendQuakes(quakesPayload(view, snapshot, status))) ?? (() => {});
+    // Anomalies: the latest on connect, then each new one this operator may see.
+    let unsubscribeAnomalies = () => {};
+    if (opts.anomalies) {
+      const visible = anomalyFor(view);
+      res.write(`event: anomalies\ndata: ${JSON.stringify({ anomalies: visibleAnomalies(view) })}\n\n`);
+      unsubscribeAnomalies = opts.anomalies.subscribe((raw) => {
+        const a = visible(raw);
+        if (a) res.write(`event: anomaly\ndata: ${JSON.stringify(a)}\n\n`);
+      });
+    }
     // Geofence alerts: the latest on connect, then each new one this operator may see.
     let unsubscribeAlerts = () => {};
     if (opts.alerts) {
@@ -305,6 +333,7 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
       unsubscribe();
       unsubscribeQuakes();
       unsubscribeAlerts();
+      unsubscribeAnomalies();
       streams.delete(end);
     };
     const end = () => {

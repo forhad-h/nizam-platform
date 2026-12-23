@@ -4,6 +4,7 @@ import { createPool, listGeofences, migrate, trackHistory } from "@nizam/db";
 import { FeedPoller, TrackPoller } from "@nizam/feeds";
 import { buildApi } from "./app";
 import { loadConfig } from "./config";
+import { AnomalyDetector } from "./anomalies";
 import { GeofenceWatcher } from "./geofences";
 import { startRecording } from "./history";
 
@@ -49,6 +50,15 @@ const stopAlerts = poller.subscribe((snapshot) => {
     .catch((err: unknown) => console.warn(`[api] geofence check failed: ${err instanceof Error ? err.message : String(err)}`));
 });
 
+// Anomalies on the air picture (Plan 10).
+const anomalies = new AnomalyDetector(config.bbox);
+let lastObserved = 0;
+const stopAnomalies = poller.subscribe((snapshot) => {
+  if (!snapshot || snapshot.fetchedAt === lastObserved) return;
+  lastObserved = snapshot.fetchedAt;
+  anomalies.observe(snapshot);
+});
+
 const verifier = createTokenVerifier({ issuer: issuerFromEnv(), audience: AUDIENCES.api });
 const authorizer = createCerbosAuthorizer({ url: cerbosUrlFromEnv() });
 const app = await buildApi({
@@ -60,6 +70,7 @@ const app = await buildApi({
   logger: true,
   ...(quakes ? { quakes } : {}),
   alerts,
+  anomalies,
   ...(config.historyHours > 0 ? { history: (n: string, since: number) => trackHistory(pool, n, since) } : {}),
 });
 poller.start();
@@ -73,6 +84,7 @@ const shutdown = async () => {
   quakes?.stop();
   stopRecording();
   stopAlerts();
+  stopAnomalies();
   await app.close();
   await pool.end();
   process.exit(0);

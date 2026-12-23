@@ -41,6 +41,11 @@ export class SyntheticSource implements TrackSource {
     count = 24,
     seed = 7,
     private readonly now: () => number = Date.now,
+    /**
+     * Plan 10's anomalies, for demos and tests: the second aircraft turns
+     * back every minute, and the third goes dark for 45 s every 135 s.
+     */
+    private readonly options: { anomalies?: boolean } = {},
   ) {
     const rand = mulberry32(seed);
     this.orbits = Array.from({ length: count }, (_, i) => ({
@@ -62,12 +67,21 @@ export class SyntheticSource implements TrackSource {
     const halfLon = (bbox.maxLon - bbox.minLon) / 2;
     const halfLat = (bbox.maxLat - bbox.minLat) / 2;
 
-    const tracks: Track[] = this.orbits.map((o) => {
+    const anomalies = this.options.anomalies === true;
+    const orbits = anomalies && Math.floor(t / 45) % 3 === 2 ? this.orbits.filter((_, i) => i !== 2) : this.orbits;
+    const tracks: Track[] = orbits.map((o) => {
       // Orbit period from a realistic airspeed and the orbit's size.
       const circumferenceM = 2 * Math.PI * o.radiusFrac * 2 * halfLat * 111_320;
       const periodS = circumferenceM / o.speedMps;
-      const dir = o.clockwise ? -1 : 1;
-      const angle = o.phase + dir * ((2 * Math.PI * t) / periodS);
+      let dir = o.clockwise ? -1 : 1;
+      let tOrbit = t;
+      if (anomalies && o === this.orbits[1]) {
+        // Back and forth along the orbit, turning round every 60 s.
+        const u = t % 120;
+        tOrbit = t - u + (u < 60 ? u : 120 - u);
+        if (u >= 60) dir = -dir;
+      }
+      const angle = o.phase + (o.clockwise ? -1 : 1) * ((2 * Math.PI * tOrbit) / periodS);
       const lon = cLon + Math.cos(angle) * o.radiusFrac * 2 * halfLon;
       const lat = cLat + Math.sin(angle) * o.radiusFrac * 2 * halfLat;
       // Tangent direction of the orbit, converted to a compass bearing.

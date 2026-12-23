@@ -48,7 +48,7 @@ export default defineConfig({
       reuseExistingServer: reuse,
       cwd: "..",
       // Synthetic aircraft and earthquakes; history recorded in the test database.
-      env: { TRACK_SOURCE: "synthetic", QUAKE_SOURCE: "synthetic", TRACK_POLL_INTERVAL_MS: "2000" },
+      env: { TRACK_SOURCE: "synthetic", QUAKE_SOURCE: "synthetic", TRACK_POLL_INTERVAL_MS: "2000", SYNTHETIC_ANOMALIES: "1" },
     },
     {
       command: "pnpm --filter @nizam/web start",

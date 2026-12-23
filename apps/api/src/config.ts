@@ -33,7 +33,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   let source: TrackSource;
   let defaultInterval: number;
   if (kind === "synthetic") {
-    source = new SyntheticSource(Number(env.SYNTHETIC_AIRCRAFT ?? 24));
+    // SYNTHETIC_ANOMALIES=1 makes one aircraft turn back and another go dark now and then (Plan 10).
+    source = new SyntheticSource(Number(env.SYNTHETIC_AIRCRAFT ?? 24), 7, Date.now, { anomalies: env.SYNTHETIC_ANOMALIES === "1" });
     defaultInterval = 5_000;
   } else if (kind === "opensky") {
     const opensky = new OpenSkySource({

@@ -1,7 +1,7 @@
 import { createTestIssuer } from "@nizam/auth/testing";
 import type { Authorizer } from "@nizam/authz";
 import { createStaticAuthorizer, createUnavailableAuthorizer } from "@nizam/authz/testing";
-import { dominates, isLevel, regionOf, type Alert, type Track } from "@nizam/core";
+import { dominates, isLevel, regionOf, type Alert, type Anomaly, type Track } from "@nizam/core";
 import { FeedPoller, SyntheticQuakeSource, SyntheticSource, TrackPoller } from "@nizam/feeds";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApi, type HistoryPayload, type QuakesPayload, type RoomEntry, type TracksPayload } from "./app";
@@ -285,6 +285,36 @@ describe("api authorization", async () => {
     expect(low.map((a) => a.geofence.id).every((id) => id === "open")).toBe(true);
     expect(low.map((a) => a.track.id).sort()).toEqual(["syn00000", "syn00001", "syn00002"]);
     expect(low.every((a) => a.track.callsign === null && a.classification === "UNCLASSIFIED")).toBe(true);
+  });
+
+  it("sends each operator only the anomalies on tracks they may see", async () => {
+    const tracks = (await new SyntheticSource(4, 1, () => 1_000).fetch(bbox)).tracks; // syn00003 is SECRET
+    const anomaly = (kind: Anomaly["kind"], track: Track | null): Anomaly => ({
+      id: `${kind}-${track?.id ?? "feed"}`,
+      time: 1_000,
+      kind,
+      severity: kind === "went_dark" ? "critical" : "warning",
+      detail: "test",
+      track,
+      source: "synthetic",
+      classification: track?.classification ?? "UNCLASSIFIED",
+    });
+    const recent = [anomaly("feed_silent", null), ...tracks.map((t) => anomaly("went_dark", { ...t, classification: t.id === "syn00003" ? "SECRET" : "UNCLASSIFIED" }))];
+    const poller = new TrackPoller({ source: new SyntheticSource(4, 1, () => 1_000), bbox, intervalMs: 60_000 });
+    const app = await buildApi({
+      poller,
+      bbox,
+      anomalies: { recent: () => recent, subscribe: () => () => undefined },
+      verifier: issuer.verifier("nizam-api"),
+      authorizer: createStaticAuthorizer({}),
+    });
+    cleanups.push(() => poller.stop(), () => app.close());
+    const anomaliesFor = async (clearance: string) =>
+      ((await app.inject({ url: "/api/anomalies", headers: await as({ clearance }) })).json() as { anomalies: Anomaly[] }).anomalies;
+    expect((await anomaliesFor("SECRET")).map((a) => a.id)).toEqual(recent.map((a) => a.id));
+    const low = await anomaliesFor("UNCLASSIFIED");
+    expect(low.map((a) => a.id)).toEqual(["feed_silent-feed", "went_dark-syn00000", "went_dark-syn00001", "went_dark-syn00002"]);
+    expect(low.every((a) => a.track === null || a.track.callsign === null)).toBe(true);
   });
 
   it("lists the rooms an operator may open, with their rights", async () => {

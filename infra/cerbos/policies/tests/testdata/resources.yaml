@@ -46,3 +46,8 @@ resources:
     kind: room
     id: default.secret
     attr: { classification: SECRET, region: "", compartments: [] }
+  # Open information (Plan 06b, earthquakes): no compartment.
+  north_public:
+    kind: track
+    id: strait-north:public
+    attr: { classification: UNCLASSIFIED, region: strait-north, compartments: [] }

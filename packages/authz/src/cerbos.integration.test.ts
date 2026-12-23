@@ -54,10 +54,21 @@ describe.skipIf(!CERBOS_URL)("Cerbos authorizer (live PDP)", () => {
 
   it("limits the air picture by region and need-to-know", async () => {
     const view = async (user: Identity) => [...(await authz.trackSlices(user, ALL_TRACK_SLICES))].sort();
-    expect(await view(amira)).toEqual(["outside:air", "outside:maritime", "strait-north:air", "strait-north:maritime", "strait-south:air", "strait-south:maritime"]);
-    expect(await view(bilal)).toEqual(["strait-north:air"]);
-    expect(await view(chen)).toEqual(["strait-south:air", "strait-south:maritime"]);
-    expect(await view(dana)).toEqual(["outside:air", "strait-north:air", "strait-south:air"]);
+    expect(await view(amira)).toEqual([
+      "outside:air",
+      "outside:maritime",
+      "outside:public",
+      "strait-north:air",
+      "strait-north:maritime",
+      "strait-north:public",
+      "strait-south:air",
+      "strait-south:maritime",
+      "strait-south:public",
+    ]);
+    // Open information (earthquakes) needs no need-to-know, only the region.
+    expect(await view(bilal)).toEqual(["strait-north:air", "strait-north:public"]);
+    expect(await view(chen)).toEqual(["strait-south:air", "strait-south:maritime", "strait-south:public"]);
+    expect(await view(dana)).toEqual(["outside:air", "outside:public", "strait-north:air", "strait-north:public", "strait-south:air", "strait-south:public"]);
   });
 
   it("lets operators read labels only up to their clearance", async () => {

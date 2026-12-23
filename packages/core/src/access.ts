@@ -53,9 +53,22 @@ export function regionOf(lat: number, lon: number): string {
 export const COMPARTMENTS = ["air", "maritime"] as const;
 export type Compartment = (typeof COMPARTMENTS)[number];
 
-/** The compartment a feed's tracks belong to. Every feed so far is ADS-B (aircraft). */
-export function compartmentOf(_source: string): Compartment {
-  return "air";
+/**
+ * Open information that needs no need-to-know, such as earthquakes (Plan
+ * 06b): still limited by region, role and label, but in no compartment.
+ */
+export const OPEN_COMPARTMENT = "public";
+
+/** Every part of the picture: the compartments, and the open part. */
+export const PICTURE_COMPARTMENTS = [...COMPARTMENTS, OPEN_COMPARTMENT] as const;
+export type PictureCompartment = (typeof PICTURE_COMPARTMENTS)[number];
+
+/** Feeds of open information. */
+const OPEN_SOURCES = new Set(["usgs", "synthetic-quakes"]);
+
+/** The part of the picture a feed belongs to: earthquakes are open, every aircraft feed so far is ADS-B (air). */
+export function compartmentOf(source: string): PictureCompartment {
+  return OPEN_SOURCES.has(source) ? OPEN_COMPARTMENT : "air";
 }
 
 /** A shared map and what it takes to open it. */

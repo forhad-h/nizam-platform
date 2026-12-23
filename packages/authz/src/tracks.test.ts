@@ -31,10 +31,13 @@ describe("track slices", () => {
     expect(ALL_TRACK_SLICES.map(sliceKey)).toEqual([
       "strait-north:air",
       "strait-north:maritime",
+      "strait-north:public",
       "strait-south:air",
       "strait-south:maritime",
+      "strait-south:public",
       "outside:air",
       "outside:maritime",
+      "outside:public",
     ]);
     expect(ALL_LABELLED_TRACK_SLICES).toHaveLength(ALL_TRACK_SLICES.length * LEVELS.length);
     expect(sliceKey(ALL_LABELLED_TRACK_SLICES[3]!)).toBe("strait-north:air:SECRET");
@@ -73,6 +76,14 @@ describe("TrackView", () => {
     // Cleared for CUI: the fields come through, and the track is marked CUI as sent.
     const cui = new TrackView(allowed(["strait-north"], "CUI"));
     expect(cui.tracks([north])[0]).toMatchObject({ callsign: "N1", country: "Taiwan", classification: "CUI" });
+  });
+
+  it("shows earthquakes in covered regions, as open information", () => {
+    const quake = (id: string, lat: number) => ({ id, source: "usgs", time: 1, lat, lon: 120, depthKm: 10, magnitude: 5, place: null, alert: null, tsunami: false });
+    const open = new Set(ALL_LABELLED_TRACK_SLICES.filter((s) => s.compartment === "public" && s.region === "strait-north" && s.classification === "UNCLASSIFIED").map(sliceKey));
+    const seen = new TrackView(open).quakes([quake("n", 25), quake("s", 23)]);
+    expect(seen).toEqual([{ ...quake("n", 25), classification: "UNCLASSIFIED" }]);
+    expect(new TrackView(open).scope).toEqual(["strait-north:public"]);
   });
 
   it("reports the aggregate classification of what was sent", () => {

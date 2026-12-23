@@ -1,0 +1,72 @@
+import type { Track } from "@nizam/core";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { migrate } from "./migrate";
+import { createPool, type Pool } from "./pool";
+import { pruneTrackHistory, recordTracks, trackHistory } from "./track-store";
+
+/** The track store against a real Postgres/PostGIS. Runs when DATABASE_URL is set. */
+const DATABASE_URL = process.env.DATABASE_URL;
+
+describe.skipIf(!DATABASE_URL)("track store (Postgres)", () => {
+  let pool: Pool;
+  const source = `test${Date.now().toString(36)}`;
+  const track = (id: string, lastContact: number, lon: number, extra: Partial<Track> = {}): Track => ({
+    id,
+    source,
+    callsign: "TST1",
+    country: null,
+    lon,
+    lat: 24,
+    altitudeM: 9000,
+    velocityMps: 200,
+    headingDeg: 90,
+    verticalRateMps: 0,
+    onGround: false,
+    lastContact,
+    classification: "UNCLASSIFIED",
+    ...extra,
+  });
+
+  beforeAll(async () => {
+    pool = createPool(DATABASE_URL);
+    await migrate(pool);
+  });
+  afterAll(async () => {
+    await pool?.query("DELETE FROM tracks WHERE source = $1", [source]);
+    await pool?.end();
+  });
+
+  it("keeps each track's latest state and one report per report time", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    await recordTracks(pool, [track("a1", now - 20, 120), track("b2", now - 20, 121, { classification: "SECRET" })]);
+    // The feed repeats a1's last fix: no second report.
+    await recordTracks(pool, [track("a1", now - 20, 120), track("a1x", now - 10, 120.5)]);
+    await recordTracks(pool, [track("a1", now - 10, 120.1, { fieldLabels: { callsign: "CUI" } })]);
+
+    const { rows } = await pool.query<{ track_number: string; security_label: string; lon: number; n: string }>(
+      `SELECT t.track_number, t.security_label, ST_X(t.position) AS lon, count(o.*) AS n
+       FROM tracks t LEFT JOIN track_observations o ON o.track_id = t.id
+       WHERE t.source = $1 GROUP BY t.id ORDER BY t.track_number`,
+      [source],
+    );
+    expect(rows).toEqual([
+      { track_number: `${source}:a1`, security_label: "UNCLASSIFIED", lon: 120.1, n: "2" },
+      { track_number: `${source}:a1x`, security_label: "UNCLASSIFIED", lon: 120.5, n: "1" },
+      { track_number: `${source}:b2`, security_label: "SECRET", lon: 121, n: "1" },
+    ]);
+
+    // History comes back oldest first, as the labelled tracks recorded.
+    const history = await trackHistory(pool, `${source}:a1`, (now - 60) * 1000);
+    expect(history.map((t) => t.lon)).toEqual([120, 120.1]);
+    expect(history[1]!.fieldLabels).toEqual({ callsign: "CUI" });
+    expect(await trackHistory(pool, `${source}:a1`, (now - 15) * 1000)).toHaveLength(1);
+  });
+
+  it("drops old reports and tracks", async () => {
+    const old = Math.floor(Date.now() / 1000) - 3 * 86_400;
+    await recordTracks(pool, [track("old", old, 119)]);
+    expect(await pruneTrackHistory(pool, Date.now() - 86_400_000)).toBeGreaterThanOrEqual(1);
+    const { rows } = await pool.query("SELECT 1 FROM tracks WHERE track_number = $1", [`${source}:old`]);
+    expect(rows).toHaveLength(0);
+  });
+});

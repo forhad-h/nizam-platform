@@ -15,9 +15,11 @@ import {
   type Level,
   type Room,
   type RoomAccess,
+  type QuakeSnapshot,
+  type Track,
   type TrackSnapshot,
 } from "@nizam/core";
-import type { TrackPoller } from "@nizam/feeds";
+import type { FeedPoller, TrackPoller } from "@nizam/feeds";
 import Fastify, { type FastifyInstance } from "fastify";
 
 declare module "fastify" {
@@ -34,6 +36,20 @@ export interface TracksPayload {
   /** The slices of the picture ("region:compartment") the operator may view. */
   scope: string[];
   /** Aggregate classification of the tracks sent: the highest label among them. */
+  classification: Level;
+}
+
+export interface QuakesPayload {
+  /** Only the earthquakes this operator may see. */
+  snapshot: QuakeSnapshot | null;
+  status: FeedStatus;
+  classification: Level;
+}
+
+/** One aircraft's recent path, as this operator may see it. */
+export interface HistoryPayload {
+  track: string;
+  points: Array<{ time: number; lon: number; lat: number; altitudeM: number | null }>;
   classification: Level;
 }
 
@@ -56,6 +72,10 @@ export interface BuildApiOptions {
   verifier: TokenVerifier;
   /** Asks the policies (Cerbos) what each operator may see and do. */
   authorizer: Authorizer;
+  /** Earthquakes (Plan 06b), when switched on. */
+  quakes?: FeedPoller<QuakeSnapshot>;
+  /** A track's recorded reports since a time (epoch ms), from the track store (Plan 06b). */
+  history?: (trackNumber: string, sinceMs: number) => Promise<Track[]>;
   corsOrigins?: string[];
   logger?: boolean;
   /** Comment line sent to keep idle SSE connections open through proxies. */
@@ -76,6 +96,11 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
       scope: view.scope,
       classification: aggregateOf(tracks),
     };
+  };
+
+  const quakesPayload = (view: TrackView, snapshot = opts.quakes?.latest ?? null, status = opts.quakes!.status): QuakesPayload => {
+    const quakes = snapshot ? view.quakes(snapshot.quakes) : [];
+    return { snapshot: snapshot && { ...snapshot, quakes }, status, classification: aggregateOf(quakes) };
   };
 
   // Open SSE streams, ended when the server shuts down.
@@ -153,6 +178,36 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
 
   app.get("/api/tracks", async (request) => payload(await viewFor(request.operator!)));
 
+  /** Earthquakes in the regions this operator covers. */
+  app.get("/api/quakes", async (request, reply) => {
+    if (!opts.quakes) return reply.code(404).send({ error: "earthquakes are switched off" });
+    return quakesPayload(await viewFor(request.operator!));
+  });
+
+  /**
+   * One aircraft's path over the last `minutes` (default 30, at most a day),
+   * from the track store, with every report filtered and redacted as the live
+   * picture is: reports in regions or at labels the operator may not see are
+   * left out.
+   */
+  app.get<{ Params: { source: string; id: string }; Querystring: { minutes?: string } }>(
+    "/api/tracks/:source/:id/history",
+    async (request, reply) => {
+      if (!opts.history) return reply.code(404).send({ error: "track history is switched off" });
+      const { source, id } = request.params;
+      if (!/^[a-z0-9-]{1,32}$/.test(source) || !/^[A-Za-z0-9-]{1,64}$/.test(id)) return reply.code(400).send({ error: "invalid track" });
+      const minutes = Math.min(Math.max(Number(request.query.minutes ?? 30) || 30, 1), 24 * 60);
+      const view = await viewFor(request.operator!);
+      const seen = view.tracks(await opts.history(`${source}:${id}`, Date.now() - minutes * 60_000));
+      const body: HistoryPayload = {
+        track: `${source}:${id}`,
+        points: seen.map((t) => ({ time: t.lastContact, lon: t.lon, lat: t.lat, altitudeM: t.altitudeM })),
+        classification: aggregateOf(seen),
+      };
+      return body;
+    },
+  );
+
   /**
    * Server-Sent Events: the current picture on connect, then every poll.
    * The browser reads it with fetch (so the token travels in a header, not
@@ -178,6 +233,10 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
     const send = (data: TracksPayload) => res.write(`event: tracks\ndata: ${JSON.stringify(data)}\n\n`);
     send(payload(view));
     const unsubscribe = opts.poller.subscribe((snapshot, status) => send(payload(view, snapshot, status)));
+    // Earthquakes ride the same stream as their own event.
+    const sendQuakes = (data: QuakesPayload) => res.write(`event: quakes\ndata: ${JSON.stringify(data)}\n\n`);
+    if (opts.quakes) sendQuakes(quakesPayload(view));
+    const unsubscribeQuakes = opts.quakes?.subscribe((snapshot, status) => sendQuakes(quakesPayload(view, snapshot, status))) ?? (() => {});
     const heartbeat = setInterval(() => res.write(": keep-alive\n\n"), opts.heartbeatMs ?? 15_000);
     const expiry = setTimeout(() => {
       res.write("event: expired\ndata: {}\n\n");
@@ -188,6 +247,7 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
       clearInterval(heartbeat);
       clearTimeout(expiry);
       unsubscribe();
+      unsubscribeQuakes();
       streams.delete(end);
     };
     const end = () => {

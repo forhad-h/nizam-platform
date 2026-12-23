@@ -150,7 +150,7 @@ test("each operator sees the map their role, clearance, region and need-to-know 
   expect(token).not.toBeNull();
   const res = await northern.request.get("http://localhost:4000/api/tracks", { headers: { authorization: `Bearer ${token}` } });
   const body = (await res.json()) as { snapshot: { tracks: Array<{ lat: number }> } | null; scope: string[] };
-  expect(body.scope).toEqual(["strait-north:air"]);
+  expect(body.scope).toEqual(["strait-north:air", "strait-north:public"]);
   expect(body.snapshot?.tracks.every((t) => t.lat >= 24)).toBe(true);
 });
 
@@ -209,4 +209,34 @@ test("labelled drawings and aircraft reach only operators cleared for them", asy
   expect(danaSees.snapshot!.tracks.length).toBeLessThan(amiraSees.snapshot!.tracks.length);
   expect(danaSees.snapshot!.tracks.every((t) => t.callsign === null && t.redacted?.includes("callsign"))).toBe(true);
   expect(danaSees.classification).toBe("UNCLASSIFIED");
+});
+
+test("earthquakes and aircraft history follow the same rules", async ({ browser }) => {
+  const url = roomUrl();
+  const everywhere = await (await browser.newContext()).newPage();
+  const northern = await (await browser.newContext()).newPage();
+  await Promise.all([signIn(everywhere, url, "dana"), signIn(northern, url, "bilal")]);
+
+  // Earthquakes are open information: everyone sees those in the regions they cover.
+  await expect(everywhere.getByTestId("quake-count")).toHaveText("4");
+  await expect(northern.getByTestId("quake-count")).not.toHaveText("0");
+  await expect(northern.getByTestId("quake-count")).not.toHaveText("4");
+
+  // The API records the air picture: an aircraft's history builds up poll by poll,
+  // redacted like the live picture (dana is UNCLASSIFIED: callsigns are CUI).
+  const token = await tokenOf(everywhere);
+  const headers = { authorization: `Bearer ${token}` };
+  const live = (await (await everywhere.request.get("http://localhost:4000/api/tracks", { headers })).json()) as {
+    snapshot: { tracks: Array<{ id: string; source: string }> };
+  };
+  const first = live.snapshot.tracks[0]!;
+  await expect
+    .poll(
+      async () => {
+        const res = await everywhere.request.get(`http://localhost:4000/api/tracks/${first.source}/${first.id}/history?minutes=5`, { headers });
+        return ((await res.json()) as { points: unknown[] }).points.length;
+      },
+      { timeout: 20_000 },
+    )
+    .toBeGreaterThan(1);
 });

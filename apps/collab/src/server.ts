@@ -1,6 +1,6 @@
 import { Database } from "@hocuspocus/extension-database";
 import { Server, type Connection } from "@hocuspocus/server";
-import type { Identity, TokenVerifier } from "@nizam/auth";
+import { AuthError, type Identity, type TokenVerifier } from "@nizam/auth";
 import { roomAccess, type Authorizer } from "@nizam/authz";
 import {
   labelRange,
@@ -66,6 +66,9 @@ export function createCollabServer(opts: CollabServerOptions): Server {
   // Per-connection timers: ask for a fresh token shortly before expiry, and
   // close the connection if none arrives by the time the token runs out.
   const timers = new WeakMap<Connection, NodeJS.Timeout[]>();
+  // The expiry each connection was last asked to renew, so a renewal that
+  // brings no later token isn't asked for again in a tight loop before expiry.
+  const askedFor = new WeakMap<Connection, number>();
   const clearTimers = (connection: Connection) => {
     for (const t of timers.get(connection) ?? []) clearTimeout(t);
     timers.delete(connection);
@@ -73,8 +76,11 @@ export function createCollabServer(opts: CollabServerOptions): Server {
   const watchExpiry = (connection: Connection, user: Identity) => {
     clearTimers(connection);
     const left = user.expiresAt - Date.now();
+    // A renewal that brought no later expiry is asked for again after a pause, not at once.
+    const newer = (askedFor.get(connection) ?? 0) < user.expiresAt;
+    askedFor.set(connection, user.expiresAt);
     timers.set(connection, [
-      setTimeout(() => connection.requestToken(), Math.max(0, left - refreshLeadMs)),
+      setTimeout(() => connection.requestToken(), Math.max(newer ? 0 : 1_000, left - refreshLeadMs)),
       setTimeout(() => {
         log(`session expired for ${user.username} on ${connection.document.name}`);
         connection.close({ code: 4401, reason: SESSION_EXPIRED });
@@ -166,7 +172,14 @@ export function createCollabServer(opts: CollabServerOptions): Server {
      * continues with whatever the policies now allow, or ends if that's nothing.
      */
     async onTokenSync({ token, connection, context, documentName }): Promise<CollabContext> {
-      const user = await verify(token, documentName);
+      // A browser whose session is over can only offer an expired token: that's the session ending.
+      const user = await opts.verifier.verify(token).catch((err: unknown) => {
+        if (err instanceof AuthError && err.code === "expired") {
+          log(`session expired for ${context.user.username} on ${documentName}`);
+          throw { reason: SESSION_EXPIRED, code: 4401 };
+        }
+        throw deny(documentName, err instanceof Error ? err.message : String(err));
+      });
       if (user.sub !== context.user.sub) throw deny(documentName, "token belongs to a different operator");
       const { room, document, access } = await authorize(user, documentName).catch((err: unknown) => {
         throw { reason: ACCESS_REVOKED, code: 4403, cause: err };

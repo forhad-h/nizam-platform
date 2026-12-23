@@ -14,6 +14,7 @@
     "@nizam/auth": "workspace:*",
     "@nizam/authz": "workspace:*",
     "@nizam/core": "workspace:*",
+    "@nizam/db": "workspace:*",
     "@nizam/feeds": "workspace:*",
     "fastify": "^5.12.10"
   }

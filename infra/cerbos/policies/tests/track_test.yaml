@@ -48,3 +48,15 @@ tests:
       - { principal: dana, resource: north_air_cui, actions: { view: EFFECT_DENY } }
       - { principal: dana, resource: north_air_secret, actions: { view: EFFECT_DENY } }
       - { principal: dana, resource: north_air_top_secret, actions: { view: EFFECT_DENY } }
+
+  - name: open information needs only the region
+    input:
+      principals: [amira, bilal, chen, dana, guest]
+      resources: [north_public]
+      actions: [view]
+    expected:
+      - { principal: amira, resource: north_public, actions: { view: EFFECT_ALLOW } }
+      - { principal: bilal, resource: north_public, actions: { view: EFFECT_ALLOW } }
+      - { principal: chen, resource: north_public, actions: { view: EFFECT_DENY } }
+      - { principal: dana, resource: north_public, actions: { view: EFFECT_ALLOW } }
+      - { principal: guest, resource: north_public, actions: { view: EFFECT_DENY } }

@@ -1,6 +1,17 @@
 "use client";
 
-import { bboxSchema, feedStatusSchema, levelSchema, trackSnapshotSchema, type BBox, type FeedStatus, type Level, type TrackSnapshot } from "@nizam/core";
+import {
+  bboxSchema,
+  feedStatusSchema,
+  levelSchema,
+  quakeSnapshotSchema,
+  trackSnapshotSchema,
+  type BBox,
+  type FeedStatus,
+  type Level,
+  type QuakeSnapshot,
+  type TrackSnapshot,
+} from "@nizam/core";
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { apiUrl } from "./config";
@@ -15,6 +26,19 @@ const payloadSchema = z.object({
   classification: levelSchema.default("UNCLASSIFIED"),
 });
 
+const quakesPayloadSchema = z.object({
+  snapshot: quakeSnapshotSchema.nullable(),
+  status: feedStatusSchema,
+  classification: levelSchema.default("UNCLASSIFIED"),
+});
+
+/** Earthquakes from the same stream (Plan 06b), when the API has them switched on. */
+export interface QuakeFeed {
+  snapshot: QuakeSnapshot | null;
+  status: FeedStatus;
+  classification: Level;
+}
+
 export interface TrackFeed {
   snapshot: TrackSnapshot | null;
   status: FeedStatus | null;
@@ -25,6 +49,7 @@ export interface TrackFeed {
   scope: string[];
   /** The highest label among the tracks received. */
   classification: Level;
+  quakes: QuakeFeed | null;
 }
 
 class Unauthorized extends Error {}
@@ -45,6 +70,7 @@ export function useTracks(getAccessToken: () => Promise<string>): TrackFeed {
     region: null,
     scope: [],
     classification: "UNCLASSIFIED",
+    quakes: null,
   });
 
   useEffect(() => {
@@ -84,6 +110,12 @@ export function useTracks(getAccessToken: () => Promise<string>): TrackFeed {
             const { value, done } = await reader.read();
             if (done) break;
             for (const e of parse(value)) {
+              if (e.event === "quakes") {
+                const q = quakesPayloadSchema.safeParse(JSON.parse(e.data));
+                // Keep the last earthquakes while the feed is down.
+                if (q.success) setFeed((f) => ({ ...f, quakes: { ...q.data, snapshot: q.data.snapshot ?? f.quakes?.snapshot ?? null } }));
+                continue;
+              }
               if (e.event !== "tracks") continue;
               const parsed = payloadSchema.safeParse(JSON.parse(e.data));
               if (!parsed.success) continue;

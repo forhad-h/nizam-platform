@@ -63,6 +63,8 @@ interface SidebarProps {
   onClearAll: () => void;
   showAircraft: boolean;
   onToggleAircraft: (show: boolean) => void;
+  showQuakes: boolean;
+  onToggleQuakes: (show: boolean) => void;
 }
 
 function Dot({ color }: { color: string }) {
@@ -370,6 +372,24 @@ export function Sidebar(props: SidebarProps) {
         <p className="text-muted-foreground text-xs">Basemap: {props.basemap === "online" ? "OpenFreeMap" : "offline (bundled)"}</p>
       </Section>
     ),
+    hazards: () => {
+      const quakes = feed.quakes;
+      return (
+        <Section title="Hazards" key="hazards">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" className="accent-primary" checked={props.showQuakes} onChange={(e) => props.onToggleQuakes(e.target.checked)} />
+            <span>
+              Earthquakes <span data-testid="quake-count">{quakes?.snapshot?.quakes.length ?? 0}</span>
+            </span>
+          </label>
+          <p className="text-muted-foreground my-1.5 text-xs" data-testid="quake-status">
+            {quakes
+              ? `Source ${quakes.status.source}: ${quakes.status.state.replace("_", " ")}${quakes.status.lastSuccessAt ? `, updated ${ago(now - quakes.status.lastSuccessAt)}` : ""}`
+              : "No earthquake feed."}
+          </p>
+        </Section>
+      );
+    },
   };
 
   return (

@@ -1,5 +1,5 @@
 import { parseBBox, type BBox } from "@nizam/core";
-import { OpenSkySource, SyntheticSource, type TrackSource } from "@nizam/feeds";
+import { OpenSkySource, SyntheticQuakeSource, SyntheticSource, UsgsQuakeSource, type QuakeSource, type TrackSource } from "@nizam/feeds";
 
 /** Taiwan Strait, the example region from the spec; 12 sq deg, one OpenSky credit per request. */
 export const DEFAULT_BBOX = "22,119,26,122";
@@ -11,6 +11,10 @@ export interface ApiConfig {
   bbox: BBox;
   source: TrackSource;
   pollIntervalMs: number;
+  /** Earthquakes (Plan 06b), or null when switched off. */
+  quakes: { source: QuakeSource; pollIntervalMs: number } | null;
+  /** How long aircraft history is kept, in hours (0 keeps none). */
+  historyHours: number;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -39,6 +43,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     throw new Error("TRACK_POLL_INTERVAL_MS must be at least 1000");
   }
 
+  const quakeKind = (env.QUAKE_SOURCE ?? "usgs").toLowerCase();
+  let quakes: ApiConfig["quakes"];
+  if (quakeKind === "off") quakes = null;
+  else if (quakeKind === "usgs") quakes = { source: new UsgsQuakeSource(env.USGS_FEED_URL ? { url: env.USGS_FEED_URL } : {}), pollIntervalMs: 300_000 };
+  else if (quakeKind === "synthetic") quakes = { source: new SyntheticQuakeSource(), pollIntervalMs: 60_000 };
+  else throw new Error(`Unknown QUAKE_SOURCE "${quakeKind}" (expected "usgs", "synthetic" or "off")`);
+  if (quakes && env.QUAKE_POLL_INTERVAL_MS) {
+    const ms = Number(env.QUAKE_POLL_INTERVAL_MS);
+    if (!Number.isFinite(ms) || ms < 1_000) throw new Error("QUAKE_POLL_INTERVAL_MS must be at least 1000");
+    quakes.pollIntervalMs = ms;
+  }
+
+  const historyHours = Number(env.TRACK_HISTORY_HOURS ?? 24);
+  if (!Number.isFinite(historyHours) || historyHours < 0) throw new Error("TRACK_HISTORY_HOURS must be 0 or more");
+
   return {
     port: Number(env.API_PORT ?? 4000),
     host: env.API_HOST ?? "0.0.0.0",
@@ -46,5 +65,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     bbox,
     source,
     pollIntervalMs,
+    quakes,
+    historyHours,
   };
 }

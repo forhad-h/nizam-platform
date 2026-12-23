@@ -1,9 +1,9 @@
-import { COMPARTMENTS, compartmentOf, highest, labelTrack, LEVELS, OUTSIDE_REGION, redactTrack, REGIONS, regionOf, type Level, type Track } from "@nizam/core";
+import { compartmentOf, highest, labelTrack, LEVELS, OUTSIDE_REGION, PICTURE_COMPARTMENTS, redactTrack, REGIONS, regionOf, sourceLevel, type Level, type Quake, type Track } from "@nizam/core";
 import { sliceKey, type TrackSlice } from "./authorizer";
 
-/** Every slice of the picture: each known region (and "outside") for each compartment. */
+/** Every slice of the picture: each known region (and "outside") for each compartment and the open part. */
 export const ALL_TRACK_SLICES: readonly TrackSlice[] = [...REGIONS.map((r) => r.id), OUTSIDE_REGION].flatMap((region) =>
-  COMPARTMENTS.map((compartment) => ({ region, compartment })),
+  PICTURE_COMPARTMENTS.map((compartment) => ({ region, compartment })),
 );
 
 /** Every slice at every security label: what the API asks the policies about for one operator (Plan 06). */
@@ -45,6 +45,14 @@ export class TrackView {
       if (visible) out.push(visible);
     }
     return out;
+  }
+
+  /** The earthquakes this operator may see: in regions they cover, at labels they may read. */
+  quakes(quakes: readonly Quake[]): Quake[] {
+    return quakes.flatMap((q) => {
+      const classification = highest(q.classification, sourceLevel(q.source));
+      return this.mayRead(sliceOf(q), classification) ? [{ ...q, classification }] : [];
+    });
   }
 }
 

@@ -7,10 +7,13 @@ import type { BBox, TrackSnapshot } from "@nizam/core";
  * running, an IdrisiSource implementing this same interface replaces the
  * direct adapters without touching the poller, the API or the UI.
  */
-export interface TrackSource {
+export type TrackSource = FeedSource<TrackSnapshot>;
+
+/** Anything a poller can ask for the current picture of one kind (tracks, earthquakes) inside a box. */
+export interface FeedSource<S> {
   /** Short id used in snapshots and logs, e.g. "opensky". */
   readonly id: string;
-  fetch(bbox: BBox, signal?: AbortSignal): Promise<TrackSnapshot>;
+  fetch(bbox: BBox, signal?: AbortSignal): Promise<S>;
 }
 
 /** The upstream told us to slow down. */

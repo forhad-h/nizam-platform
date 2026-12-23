@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { OpenSkySource, parseOpenSkyStates, type OpenSkyStatesResponse } from "./opensky";
+import { OpenSkySource, parseOpenSkyStates } from "./opensky";
 import { RateLimitedError, UpstreamError } from "./source";
 
 const bbox = { minLat: 22, minLon: 119, maxLat: 26, maxLon: 122 };
 
 // Shape copied from the OpenSky REST docs (states/all).
-const sample: OpenSkyStatesResponse = {
+const sample = {
   time: 1766073600,
   states: [
     ["8990f1", "EVA25   ", "Taiwan", 1766073598, 1766073599, 121.2, 24.9, 3200.4, false, 180.5, 45.2, 5.2, null, 3300, "1234", false, 0],
@@ -52,7 +52,7 @@ describe("parseOpenSkyStates", () => {
 
 describe("OpenSkySource", () => {
   it("builds the bounded-region query", () => {
-    expect(OpenSkySource.statesUrl(bbox)).toBe(
+    expect(new OpenSkySource().statesUrl(bbox)).toBe(
       "https://opensky-network.org/api/states/all?lamin=22&lomin=119&lamax=26&lomax=122",
     );
   });

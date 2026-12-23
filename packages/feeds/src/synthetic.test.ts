@@ -1,4 +1,4 @@
-import { bboxContains } from "@nizam/core";
+import { bboxContains } from "bayt-al-hikma/geo";
 import { describe, expect, it } from "vitest";
 import { SyntheticSource } from "./synthetic";
 
@@ -10,13 +10,13 @@ describe("SyntheticSource", () => {
     const source = new SyntheticSource(10, 1, () => now);
     const first = await source.fetch(bbox);
     expect(first.tracks).toHaveLength(10);
-    for (const t of first.tracks) expect(bboxContains(bbox, [t.lon, t.lat])).toBe(true);
+    for (const t of first.tracks) expect(bboxContains(bbox, t)).toBe(true);
 
     now += 30_000;
     const second = await source.fetch(bbox);
     expect(second.tracks[0]!.lon).not.toBe(first.tracks[0]!.lon);
     for (const t of second.tracks) {
-      expect(bboxContains(bbox, [t.lon, t.lat])).toBe(true);
+      expect(bboxContains(bbox, t)).toBe(true);
       expect(t.headingDeg).toBeGreaterThanOrEqual(0);
       expect(t.headingDeg).toBeLessThan(360);
     }

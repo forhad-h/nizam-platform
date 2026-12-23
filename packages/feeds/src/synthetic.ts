@@ -1,4 +1,5 @@
-import { bboxCenter, type BBox, type Track, type TrackSnapshot } from "@nizam/core";
+import type { BBox, Track, TrackSnapshot } from "@nizam/core";
+import { bboxCenter } from "bayt-al-hikma/geo";
 import type { TrackSource } from "./source";
 
 /** Small deterministic PRNG so synthetic traffic is the same on every machine. */
@@ -51,7 +52,7 @@ export class SyntheticSource implements TrackSource {
   async fetch(bbox: BBox): Promise<TrackSnapshot> {
     const nowMs = this.now();
     const t = nowMs / 1000;
-    const [cLon, cLat] = bboxCenter(bbox);
+    const { lon: cLon, lat: cLat } = bboxCenter(bbox);
     const halfLon = (bbox.maxLon - bbox.minLon) / 2;
     const halfLat = (bbox.maxLat - bbox.minLat) / 2;
 

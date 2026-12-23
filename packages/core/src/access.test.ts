@@ -18,6 +18,8 @@ describe("access vocabulary", () => {
 
   it("recognises clearances and compartments", () => {
     expect(isClearance("SECRET")).toBe(true);
+    expect(isClearance("CUI")).toBe(true);
+    expect(isClearance("FOUO")).toBe(false);
     expect(isClearance("secret")).toBe(false);
     expect(compartmentOf("opensky")).toBe("air");
   });

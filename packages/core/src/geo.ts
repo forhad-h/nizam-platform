@@ -1,3 +1,4 @@
+import { parseBBox as sharedParseBBox, type BBox } from "bayt-al-hikma/geo";
 import { z } from "zod";
 
 /** A WGS84 position as [longitude, latitude]. */
@@ -8,13 +9,11 @@ export const lngLatSchema = z.tuple([
   z.number().finite().min(-90).max(90),
 ]);
 
-/** A WGS84 bounding box. */
-export interface BBox {
-  minLat: number;
-  minLon: number;
-  maxLat: number;
-  maxLon: number;
-}
+/**
+ * A WGS84 bounding box, the shape every platform shares (bayt-al-hikma/geo).
+ * Box helpers (contains, centre, area, OpenSky parameters) come from there too.
+ */
+export type { BBox } from "bayt-al-hikma/geo";
 
 export const bboxSchema = z
   .object({
@@ -29,26 +28,8 @@ export const bboxSchema = z
 
 /**
  * Parses a bbox from "minLat,minLon,maxLat,maxLon" (the same order as the
- * OpenSky lamin/lomin/lamax/lomax query parameters).
+ * OpenSky lamin/lomin/lamax/lomax query parameters, and TRACK_BBOX).
  */
 export function parseBBox(value: string): BBox {
-  const parts = value.split(",").map((p) => Number(p.trim()));
-  if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) {
-    throw new Error(`Invalid bbox "${value}": expected "minLat,minLon,maxLat,maxLon"`);
-  }
-  const [minLat, minLon, maxLat, maxLon] = parts as [number, number, number, number];
-  return bboxSchema.parse({ minLat, minLon, maxLat, maxLon });
-}
-
-/** Area of a bbox in square degrees (what OpenSky uses to price a request). */
-export function bboxAreaSqDeg(b: BBox): number {
-  return (b.maxLat - b.minLat) * (b.maxLon - b.minLon);
-}
-
-export function bboxContains(b: BBox, [lng, lat]: LngLat): boolean {
-  return lng >= b.minLon && lng <= b.maxLon && lat >= b.minLat && lat <= b.maxLat;
-}
-
-export function bboxCenter(b: BBox): LngLat {
-  return [(b.minLon + b.maxLon) / 2, (b.minLat + b.maxLat) / 2];
+  return sharedParseBBox(value, { order: "latlon", allowAntimeridian: false });
 }

@@ -2,7 +2,7 @@
 # against the operator asking for it.
 #
 # Principal attributes come from the operator's Keycloak access token:
-#   clearance   UNCLASSIFIED | CONFIDENTIAL | SECRET | TOP_SECRET
+#   clearance   UNCLASSIFIED | CUI | CONFIDENTIAL | SECRET | TOP_SECRET
 #   regions     regions they cover, or ["*"] for all of them
 #   needToKnow  compartments they are read into, e.g. ["air", "maritime"]
 # Resource attributes:

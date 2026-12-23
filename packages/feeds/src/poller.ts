@@ -1,4 +1,5 @@
 import type { BBox, FeedStatus, TrackSnapshot } from "@nizam/core";
+import { nextPollDelayMs } from "bayt-al-hikma/opensky";
 import { RateLimitedError, type TrackSource } from "./source";
 
 export interface PollerOptions {
@@ -61,12 +62,16 @@ export class TrackPoller {
     return () => this.listeners.delete(listener);
   }
 
-  /** Delay before the next poll given the outcome of the last one. */
+  /** Delay before the next poll given the outcome of the last one (the rule every platform's poller shares). */
   nextDelay(err: unknown): number {
-    const { intervalMs, maxBackoffMs = 5 * 60_000 } = this.opts;
-    if (err === undefined) return intervalMs;
-    if (err instanceof RateLimitedError) return Math.max(err.retryAfterMs, intervalMs);
-    return Math.min(intervalMs * 2 ** Math.min(this.failures, 16), Math.max(maxBackoffMs, intervalMs));
+    const rateLimited = err instanceof RateLimitedError;
+    return nextPollDelayMs({
+      intervalMs: this.opts.intervalMs,
+      failures: err === undefined ? 0 : this.failures,
+      rateLimited,
+      retryAfterMs: rateLimited ? err.retryAfterMs : null,
+      maxBackoffMs: this.opts.maxBackoffMs ?? 5 * 60_000,
+    });
   }
 
   private async poll(): Promise<void> {

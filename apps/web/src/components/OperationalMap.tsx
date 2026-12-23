@@ -25,7 +25,8 @@ import {
   type MapMouseEvent,
 } from "maplibre-gl";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { aircraftIcon, altitudeColor, formatAltitude, formatSpeed } from "@/lib/aircraft";
+import { formatAltitude, formatHeading, formatSpeed } from "bayt-al-hikma/format";
+import { aircraftIcon, altitudeColor } from "@/lib/aircraft";
 import { DEFAULT_BOUNDS, OFFLINE_STYLE, WORKER_URL, mapStyle } from "@/lib/config";
 import { addVertex, canFinish, draftPreview, startDraft, undoVertex, type Draft } from "@/lib/draft";
 import { offlineStyle } from "@/lib/offline-style";
@@ -137,7 +138,7 @@ function trackPopupHtml(t: Track): string {
       <dt>ICAO24</dt><dd>${esc(t.id)}</dd>
       <dt>Altitude</dt><dd>${formatAltitude(t.altitudeM)}</dd>
       <dt>Speed</dt><dd>${formatSpeed(t.velocityMps)}</dd>
-      <dt>Heading</dt><dd>${t.headingDeg === null ? "n/a" : `${Math.round(t.headingDeg)}°`}</dd>
+      <dt>Heading</dt><dd>${formatHeading(t.headingDeg)}</dd>
       ${t.country ? `<dt>Origin</dt><dd>${esc(t.country)}</dd>` : ""}
     </dl>`;
 }

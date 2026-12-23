@@ -47,14 +47,14 @@ describe("TrackPoller", () => {
     const poller = new TrackPoller({ source, bbox, intervalMs: 1_000, maxBackoffMs: 3_000 });
     poller.start();
 
-    await vi.advanceTimersByTimeAsync(0); // call 1 fails -> wait 2s
+    await vi.advanceTimersByTimeAsync(0); // call 1 fails -> wait 1s
     expect(poller.status.state).toBe("error");
     expect(poller.status.lastError).toBe("boom");
-    await vi.advanceTimersByTimeAsync(2_000); // call 2 fails -> wait min(4s, 3s cap)
+    await vi.advanceTimersByTimeAsync(1_000); // call 2 fails -> wait 2s
     expect(source.calls).toBe(2);
-    await vi.advanceTimersByTimeAsync(2_999);
+    await vi.advanceTimersByTimeAsync(1_999);
     expect(source.calls).toBe(2);
-    await vi.advanceTimersByTimeAsync(1); // call 3 fails -> capped 3s
+    await vi.advanceTimersByTimeAsync(1); // call 3 fails -> min(4s, 3s cap)
     await vi.advanceTimersByTimeAsync(3_000); // call 4 succeeds -> back to 1s
     expect(poller.status.state).toBe("ok");
     expect(poller.latest?.fetchedAt).toBe(9);

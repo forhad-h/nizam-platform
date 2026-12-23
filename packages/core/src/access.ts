@@ -1,3 +1,4 @@
+import { CLASSIFICATION_CODES, type ClassificationCode } from "bayt-al-hikma/classification";
 import type { BBox } from "./geo";
 
 /**
@@ -6,10 +7,15 @@ import type { BBox } from "./geo";
  * describes the things those policies are asked about.
  */
 
-/** Clearance levels, lowest first. Plan 06 puts the same labels on data. */
-export const CLEARANCES = ["UNCLASSIFIED", "CONFIDENTIAL", "SECRET", "TOP_SECRET"] as const;
-export type Clearance = (typeof CLEARANCES)[number];
+/**
+ * Clearance levels, lowest first: the classification codes every platform
+ * shares (bayt-al-hikma/classification), so UNCLASSIFIED, CUI, CONFIDENTIAL,
+ * SECRET, TOP_SECRET. Plan 06 puts the same labels on data.
+ */
+export const CLEARANCES = CLASSIFICATION_CODES;
+export type Clearance = ClassificationCode;
 
+/** Exactly one of the codes. Old spellings (FOUO, "TOP SECRET") are not clearances here: the policies match codes. */
 export function isClearance(value: unknown): value is Clearance {
   return typeof value === "string" && (CLEARANCES as readonly string[]).includes(value);
 }

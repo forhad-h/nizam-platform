@@ -1,4 +1,5 @@
-import { CLEARANCES, ROOM_ACTIONS, REGIONS, type RoomAccess } from "@nizam/core";
+import { isClearance, ROOM_ACTIONS, REGIONS, type RoomAccess } from "@nizam/core";
+import { classificationBanner } from "bayt-al-hikma/classification";
 import { z } from "zod";
 
 /** What GET /api/me says about the signed-in operator. */
@@ -55,6 +56,8 @@ export function classificationTone(level: string | undefined): string {
       return "bg-red-700 text-white";
     case "CONFIDENTIAL":
       return "bg-blue-700 text-white";
+    case "CUI":
+      return "bg-purple-800 text-white";
     case "UNCLASSIFIED":
       return "bg-green-700 text-white";
     default:
@@ -63,7 +66,7 @@ export function classificationTone(level: string | undefined): string {
 }
 
 export function classificationLabel(level: string | undefined | null): string {
-  return level && (CLEARANCES as readonly string[]).includes(level) ? level.replace("_", " ") : "UNKNOWN";
+  return isClearance(level) ? classificationBanner(level) : "UNKNOWN";
 }
 
 /**

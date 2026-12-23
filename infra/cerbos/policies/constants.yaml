@@ -1,11 +1,13 @@
-# What each clearance level is worth. A clearance covers its own level and
-# everything below it. Used by the checks in checks.yaml.
+# What each clearance level is worth: the shared classification codes
+# (bayt-al-hikma, spec/classification-levels.json). A clearance covers its own
+# level and everything below it. Used by the checks in checks.yaml.
 apiVersion: api.cerbos.dev/v1
 exportConstants:
   name: nizam_constants
   definitions:
     levels:
       UNCLASSIFIED: 0
-      CONFIDENTIAL: 1
-      SECRET: 2
-      TOP_SECRET: 3
+      CUI: 1
+      CONFIDENTIAL: 2
+      SECRET: 3
+      TOP_SECRET: 4

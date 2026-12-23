@@ -1,3 +1,4 @@
+import { altitudeColorExpression } from "bayt-al-hikma/format";
 import type { ExpressionSpecification } from "maplibre-gl";
 
 /**
@@ -22,32 +23,8 @@ export function aircraftIcon(size = 48): ImageData {
   return ctx.getImageData(0, 0, size, size);
 }
 
-/** Colour by altitude: amber low, teal mid, blue high; grey on the ground or unknown. */
-export const altitudeColor: ExpressionSpecification = [
-  "case",
-  ["any", ["get", "onGround"], ["<", ["get", "altitudeM"], 0]],
-  "#8d99ae",
-  [
-    "interpolate",
-    ["linear"],
-    ["get", "altitudeM"],
-    0,
-    "#ffd166",
-    3000,
-    "#06d6a0",
-    9000,
-    "#4cc9f0",
-    12000,
-    "#b388ff",
-  ],
-];
-
-export function formatAltitude(m: number | null): string {
-  if (m === null || m < 0) return "n/a";
-  return `${Math.round(m * 3.28084).toLocaleString()} ft`;
-}
-
-export function formatSpeed(mps: number | null): string {
-  if (mps === null || mps < 0) return "n/a";
-  return `${Math.round(mps * 1.94384)} kt`;
-}
+/**
+ * Colour by altitude (amber low, teal mid, blue high; grey on the ground or
+ * unknown): the ramp every platform's map shares, from bayt-al-hikma/format.
+ */
+export const altitudeColor = altitudeColorExpression() as unknown as ExpressionSpecification;

@@ -1,69 +1,40 @@
 import type { BBox, Track, TrackSnapshot } from "@nizam/core";
-import { RateLimitedError, UpstreamError, type FetchLike, type TrackSource } from "./source";
+import { toOpenSkyBox } from "bayt-al-hikma/geo";
+import {
+  OpenSkyClient,
+  OpenSkyError,
+  OpenSkyRateLimitedError,
+  parseStates,
+  parseStatesResponse,
+  type FetchFn,
+  type StateVector,
+  type StatesResponse,
+} from "bayt-al-hikma/opensky";
+import { RateLimitedError, UpstreamError, type TrackSource } from "./source";
 
-export const OPENSKY_API_URL = "https://opensky-network.org/api";
-export const OPENSKY_TOKEN_URL =
-  "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token";
-
-/** One row of /states/all, see https://openskynetwork.github.io/opensky-api/rest.html */
-type StateVector = [
-  icao24: string,
-  callsign: string | null,
-  originCountry: string | null,
-  timePosition: number | null,
-  lastContact: number,
-  longitude: number | null,
-  latitude: number | null,
-  baroAltitude: number | null,
-  onGround: boolean,
-  velocity: number | null,
-  trueTrack: number | null,
-  verticalRate: number | null,
-  sensors: number[] | null,
-  geoAltitude: number | null,
-  squawk: string | null,
-  spi: boolean,
-  positionSource: number,
-  category?: number,
-];
-
-export interface OpenSkyStatesResponse {
-  time: number;
-  states: StateVector[] | null;
+/** One OpenSky state vector as a Nizam track. */
+export function trackFromState(s: StateVector): Track {
+  return {
+    id: s.icao24,
+    source: "opensky",
+    // OpenSky pads callsigns to eight characters.
+    callsign: s.callsign?.trim() || null,
+    country: s.origin_country,
+    lon: s.longitude!,
+    lat: s.latitude!,
+    // Barometric if known, else geometric.
+    altitudeM: s.baro_altitude ?? s.geo_altitude,
+    velocityMps: s.velocity,
+    headingDeg: s.true_track,
+    verticalRateMps: s.vertical_rate,
+    onGround: s.on_ground,
+    lastContact: s.last_contact,
+  };
 }
 
-const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-
-/** Converts OpenSky state vectors to Tracks, dropping rows without a position. */
+/** Tracks from a `/states/all` body, without rows that have no position. Throws on a malformed body. */
 export function parseOpenSkyStates(body: unknown): Track[] {
-  if (typeof body !== "object" || body === null) throw new Error("OpenSky: response is not an object");
-  const states = (body as { states?: unknown }).states;
-  if (states === null || states === undefined) return [];
-  if (!Array.isArray(states)) throw new Error("OpenSky: states is not an array");
-
-  const tracks: Track[] = [];
-  for (const row of states) {
-    if (!Array.isArray(row) || typeof row[0] !== "string") continue;
-    const lon = num(row[5]);
-    const lat = num(row[6]);
-    if (lon === null || lat === null) continue;
-    const callsign = typeof row[1] === "string" ? row[1].trim() : "";
-    tracks.push({
-      id: row[0],
-      source: "opensky",
-      callsign: callsign.length > 0 ? callsign : null,
-      country: typeof row[2] === "string" ? row[2] : null,
-      lon,
-      lat,
-      altitudeM: num(row[7]) ?? num(row[13]),
-      velocityMps: num(row[9]),
-      headingDeg: num(row[10]),
-      verticalRateMps: num(row[11]),
-      onGround: row[8] === true,
-      lastContact: num(row[4]) ?? 0,
-    });
-  }
-  return tracks;
+  return parseStates(parseStatesResponse(body)).states.map(trackFromState);
 }
 
 export interface OpenSkyOptions {
@@ -72,69 +43,52 @@ export interface OpenSkyOptions {
   clientSecret?: string;
   apiUrl?: string;
   tokenUrl?: string;
-  fetch?: FetchLike;
+  fetch?: FetchFn;
   now?: () => number;
 }
 
+/**
+ * ADS-B aircraft from OpenSky, as a TrackSource. The client itself (OAuth2
+ * tokens, the bounded query, rate-limit headers) is the one every platform
+ * shares, from bayt-al-hikma/opensky; this adapter maps its answers to
+ * Nizam's tracks and the poller's errors.
+ */
 export class OpenSkySource implements TrackSource {
   readonly id = "opensky";
-  private token: { value: string; expiresAt: number } | null = null;
-  private readonly fetchImpl: FetchLike;
+  private readonly client: OpenSkyClient;
   private readonly now: () => number;
 
-  constructor(private readonly opts: OpenSkyOptions = {}) {
-    this.fetchImpl = opts.fetch ?? ((input, init) => globalThis.fetch(input, init));
+  constructor(opts: OpenSkyOptions = {}) {
     this.now = opts.now ?? Date.now;
+    this.client = new OpenSkyClient({
+      ...(opts.apiUrl ? { apiUrl: opts.apiUrl } : {}),
+      ...(opts.tokenUrl ? { tokenUrl: opts.tokenUrl } : {}),
+      ...(opts.fetch ? { fetch: opts.fetch } : {}),
+      now: this.now,
+      credentials: opts.clientId && opts.clientSecret ? { clientId: opts.clientId, clientSecret: opts.clientSecret } : null,
+      userAgent: "nizam-platform (api)",
+    });
   }
 
   get authenticated(): boolean {
-    return Boolean(this.opts.clientId && this.opts.clientSecret);
+    return this.client.auth === "oauth2";
   }
 
-  static statesUrl(bbox: BBox, apiUrl = OPENSKY_API_URL): string {
-    const q = new URLSearchParams({
-      lamin: String(bbox.minLat),
-      lomin: String(bbox.minLon),
-      lamax: String(bbox.maxLat),
-      lomax: String(bbox.maxLon),
-    });
-    return `${apiUrl}/states/all?${q.toString()}`;
-  }
-
-  private async bearerToken(signal?: AbortSignal): Promise<string | null> {
-    if (!this.authenticated) return null;
-    if (this.token && this.token.expiresAt - 60_000 > this.now()) return this.token.value;
-
-    const res = await this.fetchImpl(this.opts.tokenUrl ?? OPENSKY_TOKEN_URL, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "client_credentials",
-        client_id: this.opts.clientId!,
-        client_secret: this.opts.clientSecret!,
-      }).toString(),
-      signal,
-    });
-    if (!res.ok) throw new UpstreamError(res.status, `OpenSky token request failed: HTTP ${res.status}`);
-    const body = (await res.json()) as { access_token?: string; expires_in?: number };
-    if (!body.access_token) throw new Error("OpenSky token response had no access_token");
-    this.token = { value: body.access_token, expiresAt: this.now() + (body.expires_in ?? 1800) * 1000 };
-    return this.token.value;
+  statesUrl(bbox: BBox): string {
+    return this.client.statesUrl(toOpenSkyBox(bbox));
   }
 
   async fetch(bbox: BBox, signal?: AbortSignal): Promise<TrackSnapshot> {
-    const token = await this.bearerToken(signal);
-    const headers: Record<string, string> = { accept: "application/json" };
-    if (token) headers.authorization = `Bearer ${token}`;
-
-    const res = await this.fetchImpl(OpenSkySource.statesUrl(bbox, this.opts.apiUrl), { headers, signal });
-    if (res.status === 429) {
-      const retry = Number(res.headers.get("x-rate-limit-retry-after-seconds"));
-      throw new RateLimitedError(Number.isFinite(retry) && retry > 0 ? retry * 1000 : 60_000);
+    let response: StatesResponse;
+    try {
+      response = await this.client.fetchStatesOrThrow(toOpenSkyBox(bbox), signal ? { signal } : {});
+    } catch (err) {
+      if (err instanceof OpenSkyRateLimitedError) {
+        throw new RateLimitedError(err.retryAfterSeconds && err.retryAfterSeconds > 0 ? err.retryAfterSeconds * 1000 : 60_000);
+      }
+      if (err instanceof OpenSkyError && err.status !== undefined) throw new UpstreamError(err.status, err.message);
+      throw err;
     }
-    if (res.status === 401 && token) this.token = null;
-    if (!res.ok) throw new UpstreamError(res.status, `OpenSky states request failed: HTTP ${res.status}`);
-
-    return { source: this.id, fetchedAt: this.now(), tracks: parseOpenSkyStates(await res.json()) };
+    return { source: this.id, fetchedAt: this.now(), tracks: parseStates(response).states.map(trackFromState) };
   }
 }

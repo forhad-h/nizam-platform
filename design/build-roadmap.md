@@ -8,6 +8,8 @@ Status key: ✅ done · 🚧 in progress · ⬜ not started
 
 **Build standalone first.** The README assumes al-Idrisi (ingestion), Ibn Majid (edge) and Ibn al-Haytham (telemetry) are already running. They aren't yet: idrisi-platform is only being scaffolded. So Nizam reads public feeds directly, behind one small interface (`TrackSource` in `packages/feeds`). When al-Idrisi publishes tracks, an `IdrisiSource` replaces the direct adapters (Plan 07) without touching the poller, the API or the UI.
 
+**Shared code lives in bayt-al-hikma.** The five platforms (al-Idrisi, Ibn Majid, Nizam, Ibn al-Haytham, Ibn Sina) share general-purpose code through [bayt-al-hikma](https://github.com/forhad-h/bayt-al-hikma), pinned to a release tarball. Nizam takes the OpenSky client, bounding boxes, map formatting (altitude ramp, units) and the classification codes from there; its [reuse guide](https://github.com/forhad-h/bayt-al-hikma/blob/main/docs/reuse-guide.md) says what to take in later plans. A new general-purpose module goes into bayt-al-hikma first, not into this repo.
+
 **One server polls, many browsers watch.** Upstream feeds have strict quotas (anonymous OpenSky is about 400 requests a day). The API polls once on a schedule, honours rate limits, and fans the latest picture out to every operator over Server-Sent Events.
 
 **The Yjs document is the source of truth for collaborative state.** Hocuspocus persists each map document to Postgres and, in the same transaction, rewrites a PostGIS projection (`map_annotations`) so the backend can query shapes with SQL (geofencing, reports) without parsing CRDT bytes.

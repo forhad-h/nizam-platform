@@ -15,6 +15,7 @@
   "dependencies": {
     "@hocuspocus/provider": "^4.11.0",
     "@nizam/core": "workspace:*",
+    "bayt-al-hikma": "https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.5.0/bayt-al-hikma-0.5.0.tgz",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.94.0",

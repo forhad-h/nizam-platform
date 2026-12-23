@@ -1,9 +1,10 @@
 import { AUDIENCES, createTokenVerifier, issuerFromEnv } from "@nizam/auth";
 import { cerbosUrlFromEnv, createCerbosAuthorizer } from "@nizam/authz";
-import { createPool, migrate, trackHistory } from "@nizam/db";
+import { createPool, listGeofences, migrate, trackHistory } from "@nizam/db";
 import { FeedPoller, TrackPoller } from "@nizam/feeds";
 import { buildApi } from "./app";
 import { loadConfig } from "./config";
+import { GeofenceWatcher } from "./geofences";
 import { startRecording } from "./history";
 
 // Local settings from the repo-root .env, if there is one (real env vars win).
@@ -31,10 +32,22 @@ const quakes = config.quakes
     })
   : undefined;
 
-// Aircraft history in the track store (Plan 06b).
-const pool = config.historyHours > 0 ? createPool() : null;
-if (pool) await migrate(pool);
-const stopRecording = pool ? startRecording(poller, pool, config.historyHours, (msg) => console.warn(`[api] ${msg}`)) : () => {};
+// The database: aircraft history (Plan 06b) and the geofences drawn on the maps (Plan 08).
+const pool = createPool();
+await migrate(pool);
+const stopRecording = config.historyHours > 0 ? startRecording(poller, pool, config.historyHours, (msg) => console.warn(`[api] ${msg}`)) : () => {};
+
+// Geofence alerts: on every poll, read the geofences and check the tracks against them.
+const alerts = new GeofenceWatcher();
+const stopAlerts = poller.subscribe((snapshot) => {
+  if (!snapshot) return;
+  listGeofences(pool)
+    .then((fences) => {
+      alerts.setGeofences(fences);
+      alerts.evaluate(snapshot.tracks);
+    })
+    .catch((err: unknown) => console.warn(`[api] geofence check failed: ${err instanceof Error ? err.message : String(err)}`));
+});
 
 const verifier = createTokenVerifier({ issuer: issuerFromEnv(), audience: AUDIENCES.api });
 const authorizer = createCerbosAuthorizer({ url: cerbosUrlFromEnv() });
@@ -46,7 +59,8 @@ const app = await buildApi({
   authorizer,
   logger: true,
   ...(quakes ? { quakes } : {}),
-  ...(pool ? { history: (n: string, since: number) => trackHistory(pool, n, since) } : {}),
+  alerts,
+  ...(config.historyHours > 0 ? { history: (n: string, since: number) => trackHistory(pool, n, since) } : {}),
 });
 poller.start();
 quakes?.start();
@@ -58,8 +72,9 @@ const shutdown = async () => {
   poller.stop();
   quakes?.stop();
   stopRecording();
+  stopAlerts();
   await app.close();
-  await pool?.end();
+  await pool.end();
   process.exit(0);
 };
 process.once("SIGINT", () => void shutdown());

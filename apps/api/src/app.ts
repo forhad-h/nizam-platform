@@ -2,6 +2,8 @@ import cors from "@fastify/cors";
 import { AuthError, bearerToken, type Identity, type TokenVerifier } from "@nizam/auth";
 import { aggregateOf, ALL_LABELLED_TRACK_SLICES, AuthzUnavailable, TrackView, type Authorizer } from "@nizam/authz";
 import {
+  highest,
+  parseMapDocument,
   levelsAbove,
   levelSlug,
   mapDocumentName,
@@ -10,6 +12,7 @@ import {
   ROOMS,
   roomFor,
   roomForDocument,
+  type Alert,
   type BBox,
   type FeedStatus,
   type Level,
@@ -21,6 +24,7 @@ import {
 } from "@nizam/core";
 import type { FeedPoller, TrackPoller } from "@nizam/feeds";
 import Fastify, { type FastifyInstance } from "fastify";
+import type { AlertSource, RawAlert } from "./geofences";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -74,6 +78,8 @@ export interface BuildApiOptions {
   authorizer: Authorizer;
   /** Earthquakes (Plan 06b), when switched on. */
   quakes?: FeedPoller<QuakeSnapshot>;
+  /** Tracks entering geofences (Plan 08), when switched on. */
+  alerts?: AlertSource;
   /** A track's recorded reports since a time (epoch ms), from the track store (Plan 06b). */
   history?: (trackNumber: string, sinceMs: number) => Promise<Track[]>;
   corsOrigins?: string[];
@@ -102,6 +108,37 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
     const quakes = snapshot ? view.quakes(snapshot.quakes) : [];
     return { snapshot: snapshot && { ...snapshot, quakes }, status, classification: aggregateOf(quakes) };
   };
+
+  /** The resource the policies are asked about for a collab document: a room, or a layer as "<room>.<level>". */
+  const documentResource = (document: string): Room => {
+    const doc = parseMapDocument(document);
+    return { ...roomForDocument(doc), name: doc.layer ? `${doc.room}.${levelSlug(doc.layer)}` : doc.room };
+  };
+
+  /**
+   * Filters alerts for one operator: they get an alert only when they may
+   * read the map the geofence is drawn on and may see the track, which comes
+   * redacted like the live picture. Map access is asked once per map.
+   */
+  const alertFilter = (user: Identity, view: TrackView) => {
+    const maps = new Map<string, Promise<boolean>>();
+    const mayRead = (document: string) => {
+      let ok = maps.get(document);
+      if (!ok) {
+        const resource = documentResource(document);
+        ok = opts.authorizer.rooms(user, [resource]).then((a) => a.get(resource.name)?.read === true);
+        maps.set(document, ok);
+      }
+      return ok;
+    };
+    return async (alert: RawAlert): Promise<Alert | null> => {
+      const [track] = view.tracks([alert.track]);
+      if (!track || !(await mayRead(alert.geofence.document))) return null;
+      return { ...alert, track, classification: highest(alert.geofence.classification, track.classification) };
+    };
+  };
+  const visibleAlerts = async (filter: ReturnType<typeof alertFilter>, limit = 50) =>
+    (await Promise.all((opts.alerts?.recent() ?? []).slice(-limit).map(filter))).filter((a): a is Alert => a !== null);
 
   // Open SSE streams, ended when the server shuts down.
   const streams = new Set<() => void>();
@@ -178,6 +215,12 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
 
   app.get("/api/tracks", async (request) => payload(await viewFor(request.operator!)));
 
+  /** The latest geofence alerts this operator may see, oldest first. */
+  app.get("/api/alerts", async (request, reply) => {
+    if (!opts.alerts) return reply.code(404).send({ error: "geofence alerts are switched off" });
+    return { alerts: await visibleAlerts(alertFilter(request.operator!, await viewFor(request.operator!))) };
+  });
+
   /** Earthquakes in the regions this operator covers. */
   app.get("/api/quakes", async (request, reply) => {
     if (!opts.quakes) return reply.code(404).send({ error: "earthquakes are switched off" });
@@ -237,6 +280,19 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
     const sendQuakes = (data: QuakesPayload) => res.write(`event: quakes\ndata: ${JSON.stringify(data)}\n\n`);
     if (opts.quakes) sendQuakes(quakesPayload(view));
     const unsubscribeQuakes = opts.quakes?.subscribe((snapshot, status) => sendQuakes(quakesPayload(view, snapshot, status))) ?? (() => {});
+    // Geofence alerts: the latest on connect, then each new one this operator may see.
+    let unsubscribeAlerts = () => {};
+    if (opts.alerts) {
+      const filter = alertFilter(request.operator!, view);
+      const sendAlerts = (alerts: Alert[]) => res.write(`event: alerts\ndata: ${JSON.stringify({ alerts })}\n\n`);
+      void visibleAlerts(filter).then(sendAlerts, () => undefined);
+      unsubscribeAlerts = opts.alerts.subscribe((raw) => {
+        void filter(raw).then(
+          (alert) => alert && res.write(`event: alert\ndata: ${JSON.stringify(alert)}\n\n`),
+          () => undefined,
+        );
+      });
+    }
     const heartbeat = setInterval(() => res.write(": keep-alive\n\n"), opts.heartbeatMs ?? 15_000);
     const expiry = setTimeout(() => {
       res.write("event: expired\ndata: {}\n\n");
@@ -248,6 +304,7 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
       clearTimeout(expiry);
       unsubscribe();
       unsubscribeQuakes();
+      unsubscribeAlerts();
       streams.delete(end);
     };
     const end = () => {

@@ -4,7 +4,7 @@ import { createTestIssuer, type TestIssuer } from "@nizam/auth/testing";
 import type { Authorizer } from "@nizam/authz";
 import { createStaticAuthorizer, createUnavailableAuthorizer } from "@nizam/authz/testing";
 import { addAnnotation, colorForId, dominates, isLevel, listAnnotations, peersFromAwareness, removeAnnotation, updateAnnotation } from "@nizam/core";
-import { createPool, migrate, type Pool } from "@nizam/db";
+import { createPool, listGeofences, migrate, type Pool } from "@nizam/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { ACCESS_REVOKED, SESSION_EXPIRED, createCollabServer } from "./server";
@@ -351,6 +351,19 @@ describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
     } finally {
       await cleared.destroy();
     }
+  });
+
+  it("keeps geofences in the projection for the API to find", async () => {
+    const name = freshDoc();
+    const op = connect(server, name, await amira());
+    await until(() => op.provider.isSynced, "sync");
+    const area = addAnnotation(op.document, { kind: "polygon", coordinates: [[120, 24], [121, 24], [121, 25]], color: "#e6194b", createdBy: "x", label: "Watch" });
+    updateAnnotation(op.document, area.id, { role: "geofence", severity: "critical" });
+    addAnnotation(op.document, { kind: "point", coordinates: [[120, 24]], color: "#e6194b", createdBy: "x" });
+    await until(() => false, "debounce", 600).catch(() => undefined);
+    const fences = (await listGeofences(pool)).filter((f) => f.document === name);
+    expect(fences).toMatchObject([{ id: area.id, label: "Watch", severity: "critical", classification: "UNCLASSIFIED", polygon: { type: "Polygon" } }]);
+    op.provider.destroy();
   });
 
   it("re-checks access on every renewed token", async () => {

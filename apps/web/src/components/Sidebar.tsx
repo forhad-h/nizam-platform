@@ -1,6 +1,16 @@
 "use client";
 
-import { canEditAnnotation, levelLabel, portion, type AnnotationKind, type Level, type Operator, type RoomAccess } from "@nizam/core";
+import {
+  canEditAnnotation,
+  levelLabel,
+  portion,
+  SEVERITIES,
+  type AnnotationKind,
+  type Level,
+  type Operator,
+  type RoomAccess,
+  type Severity,
+} from "@nizam/core";
 import { ChevronDown, Eye, LogOut, MapPin, MousePointer2, Pencil, Shield, Spline, Square, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -54,6 +64,8 @@ interface SidebarProps {
   onLabel: (id: string, label: string) => void;
   /** Changes an annotation's security label (within its document's range). */
   onRelabel: (id: string, classification: Level) => void;
+  /** Makes an area a geofence with this severity, or an ordinary area again (null). */
+  onGeofence: (id: string, severity: Severity | null) => void;
   /** Labels this operator may draw at here, and the one new annotations get. */
   drawable: Level[];
   marking: Level | null;
@@ -117,8 +129,11 @@ function LabelEditor(props: {
   label: string;
   classification: Level;
   levels: Level[];
+  /** Areas can be geofences: null when it isn't one, undefined when it can't be. */
+  geofence: Severity | null | undefined;
   onLabel: (label: string) => void;
   onRelabel: (level: Level) => void;
+  onGeofence: (severity: Severity | null) => void;
   onDelete: () => void;
 }) {
   const [label, setLabel] = useState(props.label);
@@ -144,6 +159,25 @@ function LabelEditor(props: {
           <LevelSelect label="Marking" value={props.classification} options={props.levels} onChange={props.onRelabel} />
         </label>
       ) : null}
+      {props.geofence !== undefined ? (
+        <label className="text-muted-foreground flex items-center gap-2 text-xs">
+          Geofence
+          <select
+            aria-label="Geofence"
+            data-testid="geofence"
+            className="border-input bg-background h-7 rounded-md border px-1.5 text-xs"
+            value={props.geofence ?? "off"}
+            onChange={(e) => props.onGeofence(e.target.value === "off" ? null : (e.target.value as Severity))}
+          >
+            <option value="off">Off</option>
+            {SEVERITIES.map((s) => (
+              <option key={s} value={s}>
+                Alert: {s}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
     </form>
   );
 }
@@ -159,6 +193,7 @@ function AnnotationRow(props: {
   onDelete: () => void;
   onLabel: (label: string) => void;
   onRelabel: (level: Level) => void;
+  onGeofence: (severity: Severity | null) => void;
 }) {
   const { a, selected } = props;
   return (
@@ -169,7 +204,7 @@ function AnnotationRow(props: {
           {portion(a.classification)}
         </span>
         <span className="flex-1 truncate">{a.label || `Untitled ${KIND_LABEL[a.kind].toLowerCase()}`}</span>
-        <span className="text-muted-foreground text-xs">{KIND_LABEL[a.kind]}</span>
+        <span className="text-muted-foreground text-xs">{a.role === "geofence" ? "Geofence" : KIND_LABEL[a.kind]}</span>
       </button>
       <div className="text-muted-foreground flex flex-wrap gap-1.5 pl-4 text-xs">
         by {a.createdBy}
@@ -183,12 +218,14 @@ function AnnotationRow(props: {
         (props.editable ? (
           // Keyed by the shared label so a remote rename resets the field.
           <LabelEditor
-            key={`${a.label}/${a.classification}`}
+            key={`${a.label}/${a.classification}/${a.role ?? ""}/${a.severity ?? ""}`}
             label={a.label}
             classification={a.classification}
             levels={props.levels}
             onLabel={props.onLabel}
             onRelabel={props.onRelabel}
+            geofence={a.kind === "polygon" ? (a.role === "geofence" ? (a.severity ?? "warning") : null) : undefined}
+            onGeofence={props.onGeofence}
             onDelete={props.onDelete}
           />
         ) : (
@@ -317,6 +354,7 @@ export function Sidebar(props: SidebarProps) {
                 onDelete={props.onDelete}
                 onLabel={(label) => props.onLabel(a.id, label)}
                 onRelabel={(l) => props.onRelabel(a.id, l)}
+                onGeofence={(sev) => props.onGeofence(a.id, sev)}
               />
             ))}
           </ul>
@@ -370,6 +408,29 @@ export function Sidebar(props: SidebarProps) {
           )}
         </p>
         <p className="text-muted-foreground text-xs">Basemap: {props.basemap === "online" ? "OpenFreeMap" : "offline (bundled)"}</p>
+      </Section>
+    ),
+    alerts: () => (
+      <Section title={`Alerts (${feed.alerts.length})`} key="alerts">
+        {feed.alerts.length === 0 ? (
+          <p className="text-muted-foreground text-xs">No geofence alerts. Make an area a geofence to watch it.</p>
+        ) : (
+          <ul className="max-h-48 space-y-1 overflow-y-auto" data-testid="alerts">
+            {feed.alerts.map((al) => (
+              <li key={al.id} className="text-xs">
+                <Badge variant={al.severity === "critical" ? "destructive" : al.severity === "warning" ? "warning" : "secondary"} className="mr-1.5">
+                  {al.severity}
+                </Badge>
+                <span className="text-muted-foreground">{portion(al.classification)} </span>
+                {al.track.callsign ?? al.track.id.toUpperCase()} entered {al.geofence.label || "an unnamed geofence"}
+                <span className="text-muted-foreground">
+                  {" "}
+                  · room {al.geofence.room} · {ago(now - al.time)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </Section>
     ),
     hazards: () => {

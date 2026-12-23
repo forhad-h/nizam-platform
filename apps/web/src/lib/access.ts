@@ -84,7 +84,7 @@ export function classificationLabel(level: string | undefined | null): string {
  * access calls for it. The server enforces the same rules; this keeps people
  * from being offered what they can't do.
  */
-export type PanelId = "operators" | "draw" | "annotations" | "supervision" | "air" | "hazards";
+export type PanelId = "operators" | "alerts" | "draw" | "annotations" | "supervision" | "air" | "hazards";
 
 export interface PanelContext {
   access: RoomAccess;
@@ -94,6 +94,8 @@ export interface PanelContext {
 
 export const PANELS: ReadonlyArray<{ id: PanelId; show: (c: PanelContext) => boolean }> = [
   { id: "operators", show: () => true },
+  // Geofence alerts come from the live picture.
+  { id: "alerts", show: (c) => c.scope.length > 0 },
   { id: "draw", show: (c) => c.access.draw },
   { id: "annotations", show: () => true },
   { id: "supervision", show: (c) => c.access.admin },

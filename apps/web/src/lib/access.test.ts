@@ -7,11 +7,11 @@ const supervisor = { read: true, draw: true, admin: true };
 
 describe("role-based composition", () => {
   it("shows each operator only the panels their access calls for", () => {
-    expect(panelsFor({ access: viewer, scope: ["strait-north:air"] })).toEqual(["operators", "annotations", "air"]);
+    expect(panelsFor({ access: viewer, scope: ["strait-north:air"] })).toEqual(["operators", "alerts", "annotations", "air"]);
     expect(panelsFor({ access: operator, scope: [] })).toEqual(["operators", "draw", "annotations"]);
-    expect(panelsFor({ access: supervisor, scope: ["outside:air"] })).toEqual(["operators", "draw", "annotations", "supervision", "air"]);
+    expect(panelsFor({ access: supervisor, scope: ["outside:air"] })).toEqual(["operators", "alerts", "draw", "annotations", "supervision", "air"]);
     // Earthquakes are open information: a hazards panel wherever the operator covers a region.
-    expect(panelsFor({ access: viewer, scope: ["strait-north:public"] })).toEqual(["operators", "annotations", "hazards"]);
+    expect(panelsFor({ access: viewer, scope: ["strait-north:public"] })).toEqual(["operators", "alerts", "annotations", "hazards"]);
     // Maritime alone doesn't make an air picture.
     expect(panelsFor({ access: operator, scope: ["strait-south:maritime"] })).not.toContain("air");
   });

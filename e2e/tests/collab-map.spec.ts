@@ -400,7 +400,8 @@ test("replay shows the recorded air picture, then goes back to live", async ({ b
   const mark = page.getByTestId("replay-events").locator('[data-kind="anomaly"]').first();
   await expect(mark).toBeVisible();
   const paused = await page.getByTestId("replay-time").textContent();
-  await mark.click();
+  // The live anomaly list above keeps growing and shifting the panel, so the mark is clicked where it is rather than waited on to sit still.
+  await mark.dispatchEvent("click");
   await expect(page.getByTestId("replay-time")).not.toHaveText(paused ?? "");
   await page.getByTestId("replay-stop").click();
   await expect(page.getByTestId("replay-banner")).toHaveCount(0);

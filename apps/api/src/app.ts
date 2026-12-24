@@ -23,6 +23,7 @@ import {
   type Track,
   type TrackSnapshot,
 } from "@nizam/core";
+import type { AuditCheck, AuditEntry, AuditRow } from "@nizam/db";
 import type { FeedPoller, TrackPoller } from "@nizam/feeds";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { AlertSource, RawAlert } from "./geofences";
@@ -85,6 +86,12 @@ export interface BuildApiOptions {
   alerts?: AlertSource;
   /** A track's recorded reports since a time (epoch ms), from the track store (Plan 06b). */
   history?: (trackNumber: string, sinceMs: number) => Promise<Track[]>;
+  /** The hash-chained audit log (Plan 15), when switched on: every /api request is recorded. */
+  audit?: {
+    record(entry: AuditEntry): void;
+    recent(opts: { limit?: number; before?: number; actor?: string }): Promise<AuditRow[]>;
+    verify(): Promise<AuditCheck>;
+  };
   corsOrigins?: string[];
   logger?: boolean;
   /** Comment line sent to keep idle SSE connections open through proxies. */
@@ -174,6 +181,30 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
     }
   });
 
+  // Every request is audited once answered: who, what, on which resource, and whether it was allowed.
+  const STREAM_ROUTE = "/api/tracks/stream";
+  const resourceOf = (params: unknown, path: string) => {
+    const p = (params ?? {}) as Record<string, string>;
+    if (p.source && p.id) return `${p.source}:${p.id}`;
+    return p.name ?? path;
+  };
+  if (opts.audit) {
+    const audit = opts.audit;
+    app.addHook("onResponse", async (request, reply) => {
+      if (!request.url.startsWith("/api/") || request.method === "OPTIONS" || request.routeOptions.url === STREAM_ROUTE) return;
+      const status = reply.statusCode;
+      const path = request.url.split("?")[0]!;
+      audit.record({
+        service: "api",
+        actor: request.operator?.username ?? "anonymous",
+        action: `${request.method} ${request.routeOptions.url ?? path}`,
+        resource: resourceOf(request.params, path),
+        outcome: status < 400 ? "allowed" : status === 401 || status === 403 ? "denied" : "error",
+        detail: { status },
+      });
+    });
+  }
+
   // No decision from the policies means no access, said plainly.
   app.setErrorHandler((err, request, reply) => {
     if (err instanceof AuthzUnavailable) {
@@ -246,6 +277,29 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
   });
 
   /**
+   * The audit log, newest first, for operators the policies let read it
+   * (cleared supervisors). Page back with `before` (a sequence number).
+   */
+  app.get<{ Querystring: { limit?: string; before?: string; actor?: string } }>("/api/audit", async (request, reply) => {
+    if (!opts.audit) return reply.code(404).send({ error: "the audit log is switched off" });
+    if (!(await opts.authorizer.mayReadAudit(request.operator!))) return reply.code(403).send({ error: "you may not read the audit log" });
+    const before = request.query.before ? Number(request.query.before) : undefined;
+    const entries = await opts.audit.recent({
+      limit: Number(request.query.limit ?? 100) || 100,
+      ...(before && Number.isFinite(before) ? { before } : {}),
+      ...(request.query.actor ? { actor: request.query.actor } : {}),
+    });
+    return { entries };
+  });
+
+  /** Walks the whole chain and says whether it is intact, or where it breaks. */
+  app.get("/api/audit/verify", async (request, reply) => {
+    if (!opts.audit) return reply.code(404).send({ error: "the audit log is switched off" });
+    if (!(await opts.authorizer.mayReadAudit(request.operator!))) return reply.code(403).send({ error: "you may not read the audit log" });
+    return opts.audit.verify();
+  });
+
+  /**
    * One aircraft's path over the last `minutes` (default 30, at most a day),
    * from the track store, with every report filtered and redacted as the live
    * picture is: reports in regions or at labels the operator may not see are
@@ -279,6 +333,14 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
     // What this operator may see is fixed for the life of the stream, which
     // ends when their token does; the reconnect asks again.
     const view = await viewFor(request.operator!);
+    opts.audit?.record({
+      service: "api",
+      actor: request.operator!.username,
+      action: `GET ${STREAM_ROUTE}`,
+      resource: "tracks",
+      outcome: "allowed",
+      detail: { status: 200, scope: view.scope },
+    });
     reply.hijack();
     const res = reply.raw;
     const origin = request.headers.origin;

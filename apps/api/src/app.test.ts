@@ -2,6 +2,7 @@ import { createTestIssuer } from "@nizam/auth/testing";
 import type { Authorizer } from "@nizam/authz";
 import { createStaticAuthorizer, createUnavailableAuthorizer } from "@nizam/authz/testing";
 import { dominates, isLevel, regionOf, type Alert, type Anomaly, type Track } from "@nizam/core";
+import type { AuditEntry, AuditRow } from "@nizam/db";
 import { FeedPoller, SyntheticQuakeSource, SyntheticSource, TrackPoller } from "@nizam/feeds";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApi, type HistoryPayload, type QuakesPayload, type RoomEntry, type TracksPayload } from "./app";
@@ -315,6 +316,41 @@ describe("api authorization", async () => {
     const low = await anomaliesFor("UNCLASSIFIED");
     expect(low.map((a) => a.id)).toEqual(["feed_silent-feed", "went_dark-syn00000", "went_dark-syn00001", "went_dark-syn00002"]);
     expect(low.every((a) => a.track === null || a.track.callsign === null)).toBe(true);
+  });
+
+  it("audits every request and lets only those the policies allow read the log", async () => {
+    const recorded: AuditEntry[] = [];
+    const poller = new TrackPoller({ source: new SyntheticSource(4, 1, () => 1_000), bbox, intervalMs: 60_000 });
+    const app = await buildApi({
+      poller,
+      bbox,
+      verifier: issuer.verifier("nizam-api"),
+      authorizer: createStaticAuthorizer(),
+      history: async () => [],
+      audit: {
+        record: (e) => recorded.push(e),
+        recent: async () => recorded.map((e, i) => ({ seq: i + 1, at: 0, detail: null, prevHash: null, hash: `h${i}`, ...e }) as AuditRow).reverse(),
+        verify: async () => ({ ok: true, count: recorded.length }),
+      },
+    });
+    cleanups.push(() => poller.stop(), () => app.close());
+    const supervisor = await as({ username: "amira", roles: ["operator", "supervisor"] });
+    const viewer = await as({ username: "dana", roles: ["viewer"] });
+
+    await app.inject({ url: "/api/tracks/opensky/abc123/history", headers: viewer });
+    await app.inject({ url: "/api/tracks" });
+    expect((await app.inject({ url: "/api/audit", headers: viewer })).statusCode).toBe(403);
+    const log = (await app.inject({ url: "/api/audit", headers: supervisor })).json() as { entries: AuditRow[] };
+    expect((await app.inject({ url: "/api/audit/verify", headers: supervisor })).json()).toEqual({ ok: true, count: 4 });
+
+    expect(recorded.slice(0, 3).map((e) => [e.actor, e.action, e.resource, e.outcome])).toEqual([
+      ["dana", "GET /api/tracks/:source/:id/history", "opensky:abc123", "allowed"],
+      ["anonymous", "GET /api/tracks", "/api/tracks", "denied"],
+      ["dana", "GET /api/audit", "/api/audit", "denied"],
+    ]);
+    // The supervisor's read is recorded after it is answered, so the answer holds what came before.
+    expect(log.entries.map((e) => e.actor)).toEqual(["dana", "anonymous", "dana"]);
+    expect(recorded[3]).toMatchObject({ actor: "amira", action: "GET /api/audit", outcome: "allowed" });
   });
 
   it("lists the rooms an operator may open, with their rights", async () => {

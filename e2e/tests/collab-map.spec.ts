@@ -285,3 +285,26 @@ test("aircraft that turn back or go dark show as anomalies", async ({ browser })
   await expect(anomalies.locator('[data-kind="course_change"]').first()).toContainText("changed course sharply", { timeout: 90_000 });
   await expect(anomalies.locator('[data-kind="went_dark"]').first()).toContainText("went dark", { timeout: 150_000 });
 });
+
+test("the audit log records who opened which map, and only supervisors may read it", async ({ browser }) => {
+  const url = roomUrl();
+  const supervisor = await (await browser.newContext()).newPage();
+  const viewer = await (await browser.newContext()).newPage();
+  await Promise.all([signIn(supervisor, url, "amira"), signIn(viewer, url, "dana")]);
+  await expect(viewer.getByTestId("collab-status")).toHaveText("Live");
+  const get = async (page: Page, path: string) =>
+    page.request.get(`http://localhost:4000${path}`, { headers: { authorization: `Bearer ${await tokenOf(page)}` } });
+
+  expect((await get(viewer, "/api/audit")).status()).toBe(403);
+  const room = new URL(url, "http://localhost").searchParams.get("room")!;
+  await expect
+    .poll(async () => {
+      const { entries } = (await (await get(supervisor, "/api/audit?limit=500")).json()) as {
+        entries: Array<{ service: string; actor: string; action: string; resource: string; outcome: string }>;
+      };
+      const opened = entries.filter((e) => e.service === "collab" && e.action === "map.open" && e.resource === `map-${room}` && e.outcome === "allowed").map((e) => e.actor);
+      return [...new Set(opened)].sort();
+    })
+    .toEqual(["amira", "dana"]);
+  expect(await (await get(supervisor, "/api/audit/verify")).json()).toMatchObject({ ok: true });
+});

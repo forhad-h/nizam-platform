@@ -85,6 +85,7 @@ They live in the Keycloak realm `nizam`, defined in [`infra/keycloak/nizam-realm
 - **Drawings:** each annotation has a label, picked with **Mark as** when drawing (it starts at the room's classification). Labels up to the room's classification live in the room's map; higher ones go in a separate layer of the room for that level, which only operators cleared for it can open. The collab server refuses a label above the map it's written to. In the open room, amira can mark a drawing SECRET; chen sees it, bilal and dana don't.
 - **Geofence alerts:** an alert reaches an operator only when they may read the map the geofence is drawn on and may see the aircraft, which comes redacted like the live picture.
 - **Earthquakes and history:** earthquakes are open information (no need-to-know), shown to anyone who covers their region; aircraft history is redacted like the live picture, report by report.
+- **Audit log:** every API request and every map opened, renewal refused or change put back by the collab server goes into a hash-chained, append-only `audit_log` table (who, what, on which map or aircraft, allowed or not). Only supervisors with a recognised clearance may read it (`GET /api/audit`) or check it (`GET /api/audit/verify`, or `pnpm audit:verify` against the database).
 - **Banner:** the strip across the top shows the highest classification on screen (the room's own, the drawings shown and the aircraft shown), as on any classified display; the room's own classification is in the header.
 
 Policies reload when edited. `pnpm policies:test` runs the policy tests in `infra/cerbos/policies/tests` (needs Docker).
@@ -106,6 +107,7 @@ Other commands:
 pnpm lint && pnpm typecheck      # static checks
 pnpm test                        # unit tests; Postgres and Cerbos integration tests run when DATABASE_URL / CERBOS_URL are set
 pnpm policies:test               # Cerbos policy tests (Docker)
+pnpm audit:verify                # checks the audit log's hash chain in DATABASE_URL; exits 1 if it was tampered with
 pnpm build                       # production build of the web app
 pnpm --filter @nizam/e2e install-browser && pnpm test:e2e   # browser test: operators sign in and share a map (needs services:up + pnpm build)
 ```

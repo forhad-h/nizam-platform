@@ -1,0 +1,18 @@
+# The audit log (Plan 15): who did what to which map or track, and whether it
+# was allowed. It names operators and the rooms and aircraft they looked at,
+# so only supervisors with a clearance the policies recognise may read it.
+
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  version: default
+  resource: audit_log
+  constants:
+    import: [nizam_constants]
+  rules:
+    - name: supervisors-read
+      actions: [read]
+      effect: EFFECT_ALLOW
+      roles: [supervisor]
+      condition:
+        match:
+          expr: has(P.attr.clearance) && P.attr.clearance in C.levels

@@ -5,6 +5,7 @@ import { AuthzUnavailable, sliceKey, type Authorizer, type TrackSlice } from "./
 export interface StaticAuthorizerRules {
   room?: (user: Identity, room: Room) => RoomAccess;
   track?: (user: Identity, slice: TrackSlice) => boolean;
+  audit?: (user: Identity) => boolean;
 }
 
 /**
@@ -34,6 +35,9 @@ export function createStaticAuthorizer(rules: StaticAuthorizerRules = {}): Autho
     async trackSlices(user, slices) {
       return new Set(slices.filter((s) => track(user, s)).map(sliceKey));
     },
+    async mayReadAudit(user) {
+      return (rules.audit ?? ((u: Identity) => u.roles.includes("supervisor")))(user);
+    },
   };
 }
 
@@ -42,5 +46,5 @@ export function createUnavailableAuthorizer(): Authorizer {
   const fail = async (): Promise<never> => {
     throw new AuthzUnavailable("cannot check access: policy decision point unreachable");
   };
-  return { rooms: fail, trackSlices: fail };
+  return { rooms: fail, trackSlices: fail, mayReadAudit: fail };
 }

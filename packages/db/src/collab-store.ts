@@ -27,6 +27,11 @@ export async function storeDocumentState(
        ON CONFLICT (name) DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()`,
       [name, Buffer.from(state)],
     );
+    // A snapshot of each save, for replay (Plan 16).
+    await client.query(
+      `INSERT INTO document_snapshots (document, at, state) VALUES ($1, clock_timestamp(), $2) ON CONFLICT DO NOTHING`,
+      [name, Buffer.from(state)],
+    );
     await client.query("DELETE FROM map_annotations WHERE document = $1", [name]);
     if (annotations.length > 0) {
       await client.query(
@@ -102,4 +107,23 @@ export async function listGeofences(pool: Pool): Promise<StoredGeofence[]> {
     polygon: JSON.parse(r.polygon) as StoredGeofence["polygon"],
     updatedAt: r.updated_at.getTime(),
   }));
+}
+
+/** A map document's state as last saved at or before a time (epoch ms), for replay; null if none was kept. */
+export async function documentStateAt(pool: Pool, name: string, atMs: number): Promise<Uint8Array | null> {
+  const { rows } = await pool.query<{ state: Buffer }>(
+    `SELECT state FROM document_snapshots WHERE document = $1 AND at <= to_timestamp($2 / 1000.0) ORDER BY at DESC LIMIT 1`,
+    [name, atMs],
+  );
+  return rows[0] ? new Uint8Array(rows[0].state) : null;
+}
+
+/** Drops snapshots older than a time (epoch ms), keeping each document's latest so replay still has a starting point. */
+export async function pruneDocumentSnapshots(pool: Pool, olderThanMs: number): Promise<number> {
+  const { rowCount } = await pool.query(
+    `DELETE FROM document_snapshots s WHERE s.at < to_timestamp($1 / 1000.0)
+       AND s.at < (SELECT max(at) FROM document_snapshots l WHERE l.document = s.document)`,
+    [olderThanMs],
+  );
+  return rowCount ?? 0;
 }

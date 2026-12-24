@@ -384,3 +384,30 @@ test("a course of action is written together, submitted, and approved by a super
   // Bilal may not approve, so he is offered no decision.
   await expect(author.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
 });
+
+test("replay keeps the map as it stood: a drawing removed later is still there before its removal", async ({ browser }) => {
+  const url = roomUrl();
+  const room = new URL(url, "http://localhost").searchParams.get("room")!;
+  const page = await (await browser.newContext()).newPage();
+  await signIn(page, url, "amira");
+  await expect(page.getByTestId("collab-status")).toHaveText("Live");
+  const mapAt = async (at: number) =>
+    (
+      (await (
+        await page.request.get(`http://localhost:4000/api/replay/map?room=${room}&at=${at}`, { headers: { authorization: `Bearer ${await tokenOf(page)}` } })
+      ).json()) as { annotations: Array<{ label: string }> }
+    ).annotations.map((a) => a.label);
+
+  await page.keyboard.press("p");
+  await clickMap(page, 0.4, 0.4);
+  await page.keyboard.press("Escape");
+  await page.getByText("Untitled point").click();
+  await page.getByLabel("Label").fill("Old post");
+  await page.getByLabel("Label").press("Enter");
+  // The server saves a few seconds after the last edit; then the snapshot has it.
+  await expect.poll(() => mapAt(Date.now()), { timeout: 20_000 }).toEqual(["Old post"]);
+  const whileThere = Date.now();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect.poll(() => mapAt(Date.now()), { timeout: 20_000 }).toEqual([]);
+  expect(await mapAt(whileThere)).toEqual(["Old post"]);
+});

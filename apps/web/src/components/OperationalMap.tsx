@@ -297,7 +297,7 @@ function MapView({
   const collab = useCollab(room, level, access, layers, operator, auth);
   const liveFeed = useTracks(auth.getAccessToken);
   // In replay (Plan 16) the map shows the recorded picture at the chosen moment instead of the live one.
-  const replay = useReplay(auth.getAccessToken);
+  const replay = useReplay(room, auth.getAccessToken);
   const coas = useCoas(room, collab.doc, auth.getAccessToken);
   const feed = replay.active ? { ...liveFeed, snapshot: replay.snapshot, classification: replay.classification } : liveFeed;
 
@@ -310,11 +310,13 @@ function MapView({
 
   // What's on screen, and so the classification across the top: the highest
   // label among the annotations shown, the aircraft shown and the room itself.
+  // In replay the map shows the drawings as they stood then (Plan 16), where the server keeps map history.
+  const shownAnnotations = replay.annotations ?? collab.annotations;
   const aircraftShown = showAircraft && (feed.snapshot?.tracks.length ?? 0) > 0;
   const quakesShown = showQuakes && (feed.quakes?.snapshot?.quakes.length ?? 0) > 0;
   const onScreen = highest(
     level,
-    ...collab.annotations.map((a) => a.classification),
+    ...shownAnnotations.map((a) => a.classification),
     aircraftShown ? feed.classification : null,
     quakesShown ? feed.quakes!.classification : null,
   );
@@ -528,8 +530,8 @@ function MapView({
 
   // Push state into map sources whenever it (or the style) changes.
   useEffect(() => {
-    if (styleVersion > 0) setData(mapRef.current, "annotations", annotationsToFeatureCollection(collab.annotations) as GeoJSON.FeatureCollection);
-  }, [collab.annotations, styleVersion]);
+    if (styleVersion > 0) setData(mapRef.current, "annotations", annotationsToFeatureCollection(shownAnnotations) as GeoJSON.FeatureCollection);
+  }, [shownAnnotations, styleVersion]);
 
   useEffect(() => {
     if (styleVersion > 0) setData(mapRef.current, "draft", draftPreview(draft, live.current.pointer));

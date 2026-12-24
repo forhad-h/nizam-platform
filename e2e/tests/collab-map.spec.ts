@@ -68,6 +68,11 @@ async function signIn(page: Page, url: string, username: string) {
   await page.locator("#kc-login").click();
   await page.waitForURL((u) => u.pathname === "/" && u.search === url.slice(1));
   pageLogs.get(page)?.push(`${new Date().toISOString().slice(11, 23)} signed in, back in the room`);
+  // Then wait until the room is usable: the map joined live, or the operator told they may not open it.
+  // Starting the map blocks the page for a few seconds in CI, where WebGL is drawn in software,
+  // which used to eat most of the next check's time and fail one test's first attempt in most runs.
+  await expect(page.getByTestId("collab-status").filter({ hasText: "Live" }).or(page.getByTestId("access-denied"))).toBeVisible({ timeout: 30_000 });
+  pageLogs.get(page)?.push(`${new Date().toISOString().slice(11, 23)} room ready`);
 }
 
 test("the map and the API are closed to anyone who hasn't signed in", async ({ page, request }) => {

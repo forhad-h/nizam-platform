@@ -15,8 +15,43 @@ async function clickMap(page: Page, fx: number, fy: number) {
 /** Demo operators from infra/keycloak/nizam-realm.json. */
 const PASSWORD = "nizam-demo";
 
+/**
+ * What each signed-in page logged: console errors, page errors, and failed or
+ * refused requests, printed when a test fails so CI logs show why.
+ */
+const pageLogs = new Map<Page, string[]>();
+function watch(page: Page, username: string) {
+  const log: string[] = [];
+  pageLogs.set(page, log);
+  const at = () => new Date().toISOString().slice(11, 23);
+  page.on("console", (m) => m.type() === "error" && log.push(`${at()} console: ${m.text()}`));
+  page.on("pageerror", (e) => log.push(`${at()} page error: ${e.message}`));
+  page.on("requestfailed", (r) => log.push(`${at()} request failed: ${r.method()} ${r.url()} ${r.failure()?.errorText ?? ""}`));
+  page.on("response", (r) => r.status() >= 400 && log.push(`${at()} ${r.status()} ${r.request().method()} ${r.url()}`));
+  page.on("websocket", (ws) => {
+    log.push(`${at()} websocket open ${ws.url()}`);
+    ws.on("close", () => log.push(`${at()} websocket closed ${ws.url()}`));
+  });
+  log.push(`${at()} signing in as ${username}`);
+}
+
+// eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures argument destructured
+test.afterEach(async ({}, testInfo) => {
+  if (testInfo.status !== testInfo.expectedStatus) {
+    for (const [page, log] of pageLogs) {
+      const text = await page
+        .locator("body")
+        .innerText({ timeout: 1_000 })
+        .catch(() => "(page closed)");
+      console.log(`--- ${page.url()}\n${log.join("\n")}\n--- on screen: ${text.slice(0, 400).replace(/\s+/g, " ")}`);
+    }
+  }
+  pageLogs.clear();
+});
+
 /** Opens a room, signs in on Keycloak's page, and lands back in the same room. */
 async function signIn(page: Page, url: string, username: string) {
+  watch(page, username);
   await page.goto(url);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL(/\/realms\/nizam\/protocol\/openid-connect\/auth/);

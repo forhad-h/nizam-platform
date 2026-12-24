@@ -1,10 +1,10 @@
 import { labelTrack } from "@nizam/core";
-import { pruneTrackHistory, recordTracks, type Pool } from "@nizam/db";
+import { pruneDocumentSnapshots, pruneTrackHistory, recordTracks, type Pool } from "@nizam/db";
 import type { TrackPoller } from "@nizam/feeds";
 
 /**
  * Records every poll of the air picture in the track store, labelled per the
- * classification guide, and drops reports older than `hours` once an hour.
+ * classification guide, and drops reports (and map snapshots) older than `hours` once an hour.
  * Returns a function that stops both.
  */
 export function startRecording(poller: TrackPoller, pool: Pool, hours: number, log: (msg: string) => void): () => void {
@@ -16,9 +16,10 @@ export function startRecording(poller: TrackPoller, pool: Pool, hours: number, l
       log(`could not record tracks: ${err instanceof Error ? err.message : String(err)}`),
     );
   });
+  // Map snapshots (Plan 16) are kept as long as the track history they replay with.
   const prune = () =>
-    pruneTrackHistory(pool, Date.now() - hours * 3_600_000).catch((err: unknown) =>
-      log(`could not prune track history: ${err instanceof Error ? err.message : String(err)}`),
+    Promise.all([pruneTrackHistory(pool, Date.now() - hours * 3_600_000), pruneDocumentSnapshots(pool, Date.now() - hours * 3_600_000)]).catch(
+      (err: unknown) => log(`could not prune history: ${err instanceof Error ? err.message : String(err)}`),
     );
   void prune();
   const timer = setInterval(() => void prune(), 3_600_000);

@@ -67,12 +67,17 @@ export function useAccess(
     return () => abort.abort();
   }, [roomName, getAccessToken, version]);
 
-  // Until the first answer comes in, keep asking.
+  // Until the first answer comes in, keep asking: soon after a first failure (a
+  // service still waking up), then every few seconds.
+  const [failures, setFailures] = useState(0);
   useEffect(() => {
     if (state.status !== "error") return;
-    const t = setTimeout(() => setVersion((v) => v + 1), 5_000);
+    const t = setTimeout(() => {
+      setFailures((n) => n + 1);
+      setVersion((v) => v + 1);
+    }, failures === 0 ? 500 : 3_000);
     return () => clearTimeout(t);
-  }, [state.status, state.error]);
+  }, [state.status, state.error, failures]);
 
   return state;
 }

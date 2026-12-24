@@ -1,7 +1,7 @@
 import { createTestIssuer } from "@nizam/auth/testing";
 import type { Authorizer } from "@nizam/authz";
 import { createStaticAuthorizer, createUnavailableAuthorizer } from "@nizam/authz/testing";
-import { addCoa, coaDigest, dominates, isLevel, listCoas, regionOf, type Alert, type Anomaly, type Track } from "@nizam/core";
+import { addCoa, coaDigest, dominates, isLevel, listCoas, regionOf, type Alert, type Annotation, type Anomaly, type Track } from "@nizam/core";
 import { CoaConflict, type AuditEntry, type AuditRow, type CoaDecision } from "@nizam/db";
 import * as Y from "yjs";
 import { FeedPoller, SyntheticQuakeSource, SyntheticSource, TrackPoller } from "@nizam/feeds";
@@ -460,6 +460,43 @@ describe("api authorization", async () => {
     const post = (to: string, from: string) => app.inject({ method: "POST", url: `/api/rooms/default/coas/${coa.id}/decision`, headers: amira, payload: { from, to } });
     expect((await post("under_review", "draft")).statusCode).toBe(200);
     expect((await post("approved", "under_review")).statusCode).toBe(403);
+  });
+
+  it("replays a room's map with only the layers the operator may open", async () => {
+    const point = (id: string): Annotation => ({ id, kind: "point", coordinates: [[120, 24]], label: id, color: "#e6194b", createdBy: "Amira", createdAt: 1, updatedAt: 1 });
+    const asked: Array<[string, number]> = [];
+    const poller = new TrackPoller({ source: new SyntheticSource(1, 1, () => 1_000), bbox, intervalMs: 60_000 });
+    const app = await buildApi({
+      poller,
+      bbox,
+      verifier: issuer.verifier("nizam-api"),
+      authorizer: createStaticAuthorizer({
+        room: (user, room) => {
+          const read = isLevel(user.clearance) && dominates(user.clearance, room.classification);
+          return { read, draw: read, admin: false };
+        },
+      }),
+      replay: {
+        pictureAt: async () => [],
+        span: async () => null,
+        mapAt: async (document, at) => {
+          asked.push([document, at]);
+          return document === "map-default" ? [point("open")] : document === "map-default.secret" ? [point("hidden")] : [];
+        },
+      },
+    });
+    cleanups.push(() => poller.stop(), () => app.close());
+    const mapFor = async (clearance: string) =>
+      (await app.inject({ url: "/api/replay/map?room=default&at=5000", headers: await as({ clearance }) })).json() as {
+        annotations: Array<{ id: string; classification: string }>;
+        classification: string;
+      };
+    const low = await mapFor("UNCLASSIFIED");
+    expect(low.annotations.map((a) => a.id)).toEqual(["open"]);
+    expect(asked.every(([doc, at]) => doc === "map-default" && at === 5_000)).toBe(true);
+    const high = await mapFor("SECRET");
+    expect(high.annotations.map((a) => `${a.id}:${a.classification}`).sort()).toEqual(["hidden:SECRET", "open:UNCLASSIFIED"]);
+    expect(high.classification).toBe("SECRET");
   });
 
   it("lists the rooms an operator may open, with their rights", async () => {

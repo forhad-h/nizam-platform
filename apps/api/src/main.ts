@@ -1,8 +1,8 @@
 import { AUDIENCES, createTokenVerifier, issuerFromEnv } from "@nizam/auth";
 import { cerbosUrlFromEnv, createCerbosAuthorizer } from "@nizam/authz";
-import { AuditLog, coaHistory, coaStatuses, createPool, decideCoa, historySpan, loadDocumentState, listGeofences, migrate, pictureAt, readAudit, trackHistory, verifyAuditLog } from "@nizam/db";
+import { AuditLog, coaHistory, coaStatuses, createPool, decideCoa, documentStateAt, historySpan, loadDocumentState, listGeofences, migrate, pictureAt, readAudit, trackHistory, verifyAuditLog } from "@nizam/db";
 import { FeedPoller, TrackPoller } from "@nizam/feeds";
-import { listCoas } from "@nizam/core";
+import { listAnnotations, listCoas } from "@nizam/core";
 import * as Y from "yjs";
 import { buildApi } from "./app";
 import { loadConfig } from "./config";
@@ -79,7 +79,16 @@ const app = await buildApi({
   ...(config.historyHours > 0
     ? {
         history: (n: string, since: number) => trackHistory(pool, n, since),
-        replay: { pictureAt: (at: number) => pictureAt(pool, at, Math.max(180_000, 3 * config.pollIntervalMs)), span: () => historySpan(pool) },
+        replay: {
+          pictureAt: (at: number) => pictureAt(pool, at, Math.max(180_000, 3 * config.pollIntervalMs)),
+          span: () => historySpan(pool),
+          mapAt: async (document: string, at: number) => {
+            const state = await documentStateAt(pool, document, at);
+            const ydoc = new Y.Doc();
+            if (state) Y.applyUpdate(ydoc, state);
+            return listAnnotations(ydoc);
+          },
+        },
       }
     : {}),
   coas: {

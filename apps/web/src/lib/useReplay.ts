@@ -1,12 +1,19 @@
 "use client";
 
-import { levelSchema, trackSnapshotSchema, type Level, type TrackSnapshot } from "@nizam/core";
+import { annotationSchema, levelSchema, trackSnapshotSchema, type Annotation, type Level, type TrackSnapshot } from "@nizam/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { apiUrl } from "./config";
 
 const spanSchema = z.object({ span: z.object({ from: z.number(), to: z.number() }).nullable() });
 const pictureSchema = z.object({ at: z.number(), snapshot: trackSnapshotSchema, classification: levelSchema });
+const mapSchema = z.object({
+  annotations: z.array(z.intersection(annotationSchema, z.object({ classification: levelSchema, layer: levelSchema.nullable() }))),
+  classification: levelSchema,
+});
+
+/** A drawing as it stood at the replayed moment, with its label and layer. */
+export type ReplayedAnnotation = Annotation & { classification: Level; layer: Level | null };
 
 /** How far replay moves per second of playback, in ms of recorded time. */
 export const SPEEDS = [1, 10, 60] as const;
@@ -21,6 +28,9 @@ export interface Replay {
   speed: (typeof SPEEDS)[number];
   snapshot: TrackSnapshot | null;
   classification: Level;
+  /** The room's drawings at that moment (Plan 16), or null where the server keeps no map history. */
+  annotations: ReplayedAnnotation[] | null;
+  mapClassification: Level;
   error: string | null;
   start(): void;
   stop(): void;
@@ -44,13 +54,14 @@ export function step(at: number, span: { from: number; to: number }, speed: numb
  * record goes, then the picture at each moment the operator scrubs or plays
  * to. The API filters and redacts it for them exactly as the live picture.
  */
-export function useReplay(getAccessToken: () => Promise<string>): Replay {
+export function useReplay(room: string, getAccessToken: () => Promise<string>): Replay {
   const [active, setActive] = useState(false);
   const [span, setSpan] = useState<{ from: number; to: number } | null>(null);
   const [at, setAt] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(10);
   const [picture, setPicture] = useState<{ snapshot: TrackSnapshot; classification: Level } | null>(null);
+  const [map, setMap] = useState<{ annotations: ReplayedAnnotation[]; classification: Level } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const get = useCallback(
@@ -80,6 +91,7 @@ export function useReplay(getAccessToken: () => Promise<string>): Replay {
     setActive(false);
     setPlaying(false);
     setPicture(null);
+    setMap(null);
   }, []);
 
   // The picture at the current moment; a request in flight is dropped when a newer one starts.
@@ -98,9 +110,17 @@ export function useReplay(getAccessToken: () => Promise<string>): Replay {
         .catch((err: unknown) => {
           if (asked === latest.current) setError(err instanceof Error ? err.message : String(err));
         });
+      // The map as it stood then; a server without map history leaves the live drawings up.
+      get(`/api/replay/map?room=${encodeURIComponent(room)}&at=${Math.round(at)}`)
+        .then((body) => {
+          if (asked === latest.current) setMap(mapSchema.parse(body));
+        })
+        .catch(() => {
+          if (asked === latest.current) setMap(null);
+        });
     }, 150);
     return () => clearTimeout(t);
-  }, [active, at, get]);
+  }, [active, at, get, room]);
 
   // Playback: a step every second, pausing at the end of the record.
   useEffect(() => {
@@ -123,6 +143,8 @@ export function useReplay(getAccessToken: () => Promise<string>): Replay {
     speed,
     snapshot: active ? (picture?.snapshot ?? null) : null,
     classification: picture?.classification ?? "UNCLASSIFIED",
+    annotations: active ? (map?.annotations ?? null) : null,
+    mapClassification: map?.classification ?? "UNCLASSIFIED",
     error,
     start,
     stop,

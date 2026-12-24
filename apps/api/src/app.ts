@@ -5,6 +5,7 @@ import {
   coaDigest,
   coaContent,
   COA_STATUSES,
+  annotationLevel,
   highest,
   transitionFor,
   parseMapDocument,
@@ -17,6 +18,7 @@ import {
   roomFor,
   roomForDocument,
   type Alert,
+  type Annotation,
   type Coa,
   type CoaStatus,
   type Anomaly,
@@ -100,7 +102,12 @@ export interface BuildApiOptions {
     saved(document: string): Promise<Coa[]>;
   };
   /** Replay of the recorded picture (Plan 16), from the track store. */
-  replay?: { pictureAt(atMs: number): Promise<Track[]>; span(): Promise<{ from: number; to: number } | null> };
+  replay?: {
+    pictureAt(atMs: number): Promise<Track[]>;
+    span(): Promise<{ from: number; to: number } | null>;
+    /** A map document's annotations as last saved at or before a time, from its snapshots. */
+    mapAt?(document: string, atMs: number): Promise<Annotation[]>;
+  };
   /** The hash-chained audit log (Plan 15), when switched on: every /api request is recorded. */
   audit?: {
     record(entry: AuditEntry): void;
@@ -394,6 +401,36 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
       classification: aggregateOf(tracks),
     };
     return body;
+  });
+
+  /**
+   * A room's map as it stood at `at`: the annotations in the room's document
+   * and in each classified layer this operator may open now, from the saved
+   * snapshots. Asked about like the live map, so replay shows nothing they
+   * couldn't see live.
+   */
+  app.get<{ Querystring: { room?: string; at?: string } }>("/api/replay/map", async (request, reply) => {
+    if (!opts.replay?.mapAt) return reply.code(404).send({ error: "map replay is switched off" });
+    const name = request.query.room ?? "";
+    const at = Number(request.query.at);
+    if (!ROOM_NAME.test(name) || !Number.isFinite(at) || at <= 0) return reply.code(400).send({ error: "invalid room or time" });
+    const room = roomFor(name);
+    const docs = [null, ...levelsAbove(room.classification)].map((layer) => ({
+      layer,
+      document: mapDocumentName(room.name, layer),
+      resource: { ...roomForDocument({ room: room.name, layer }), name: layer ? `${room.name}.${levelSlug(layer)}` : room.name },
+    }));
+    const access = await opts.authorizer.rooms(request.operator!, docs.map((d) => d.resource));
+    if (!access.get(room.name)?.read) return reply.code(403).send({ error: "you may not open this room" });
+    const readable = docs.filter((d) => access.get(d.resource.name)?.read);
+    const annotations = (
+      await Promise.all(
+        readable.map(async (d) =>
+          (await opts.replay!.mapAt!(d.document, at)).map((a) => ({ ...a, classification: annotationLevel(a, d.layer ?? room.classification), layer: d.layer })),
+        ),
+      )
+    ).flat();
+    return { at, annotations, classification: highest(room.classification, ...annotations.map((a) => a.classification)) };
   });
 
   /**

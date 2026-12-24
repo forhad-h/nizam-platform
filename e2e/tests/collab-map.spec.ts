@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 
 const roomUrl = () => `/?room=e2e-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -15,8 +15,64 @@ async function clickMap(page: Page, fx: number, fy: number) {
 /** Demo operators from infra/keycloak/nizam-realm.json. */
 const PASSWORD = "nizam-demo";
 
+/**
+ * What each signed-in page logged: console errors, page errors, and failed or
+ * refused requests, printed when a test fails so CI logs show why.
+ */
+const pageLogs = new Map<Page, string[]>();
+function watch(page: Page, username: string) {
+  const log: string[] = [];
+  pageLogs.set(page, log);
+  const at = () => new Date().toISOString().slice(11, 23);
+  page.on("console", (m) => m.type() === "error" && log.push(`${at()} console: ${m.text()}`));
+  page.on("pageerror", (e) => log.push(`${at()} page error: ${e.message}`));
+  page.on("requestfailed", (r) => log.push(`${at()} request failed: ${r.method()} ${r.url()} ${r.failure()?.errorText ?? ""}`));
+  page.on("response", (r) => {
+    const api = /localhost:(4000|8080)/.test(r.url());
+    if (r.status() >= 400 || api) log.push(`${at()} ${r.status()} ${r.request().method()} ${r.url().slice(0, 120)} (${Math.round(r.request().timing().responseEnd)} ms)`);
+  });
+  page.on("framenavigated", (f) => f === page.mainFrame() && log.push(`${at()} at ${f.url().slice(0, 120)}`));
+  page.on("websocket", (ws) => {
+    log.push(`${at()} websocket open ${ws.url()}`);
+    ws.on("close", () => log.push(`${at()} websocket closed ${ws.url()}`));
+    let sent = 0;
+    let received = 0;
+    ws.on("framesent", () => ++sent <= 2 && log.push(`${at()} websocket frame sent #${sent}`));
+    ws.on("framereceived", () => ++received <= 2 && log.push(`${at()} websocket frame received #${received}`));
+  });
+  log.push(`${at()} signing in as ${username}`);
+}
+
+/**
+ * A page in a fresh browser context (its own operator session), closed when
+ * the test ends. Left open, every earlier test's map kept drawing in software
+ * WebGL, starving later tests of CPU until a page took 20 s to join the map.
+ */
+const contexts: BrowserContext[] = [];
+async function openPage(browser: Browser): Promise<Page> {
+  const context = await browser.newContext();
+  contexts.push(context);
+  return context.newPage();
+}
+
+// eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures argument destructured
+test.afterEach(async ({}, testInfo) => {
+  if (testInfo.status !== testInfo.expectedStatus) {
+    for (const [page, log] of pageLogs) {
+      const text = await page
+        .locator("body")
+        .innerText({ timeout: 1_000 })
+        .catch(() => "(page closed)");
+      console.log(`--- ${page.url()}\n${log.join("\n")}\n--- on screen: ${text.slice(0, 400).replace(/\s+/g, " ")}`);
+    }
+  }
+  pageLogs.clear();
+  for (const context of contexts.splice(0)) await context.close();
+});
+
 /** Opens a room, signs in on Keycloak's page, and lands back in the same room. */
 async function signIn(page: Page, url: string, username: string) {
+  watch(page, username);
   await page.goto(url);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL(/\/realms\/nizam\/protocol\/openid-connect\/auth/);
@@ -24,6 +80,12 @@ async function signIn(page: Page, url: string, username: string) {
   await page.locator("#password").fill(PASSWORD);
   await page.locator("#kc-login").click();
   await page.waitForURL((u) => u.pathname === "/" && u.search === url.slice(1));
+  pageLogs.get(page)?.push(`${new Date().toISOString().slice(11, 23)} signed in, back in the room`);
+  // Then wait until the room is usable: the map joined live, or the operator told they may not open it.
+  // Starting the map blocks the page for a few seconds in CI, where WebGL is drawn in software,
+  // which used to eat most of the next check's time and fail one test's first attempt in most runs.
+  await expect(page.getByTestId("collab-status").filter({ hasText: "Live" }).or(page.getByTestId("access-denied"))).toBeVisible({ timeout: 30_000 });
+  pageLogs.get(page)?.push(`${new Date().toISOString().slice(11, 23)} room ready`);
 }
 
 test("the map and the API are closed to anyone who hasn't signed in", async ({ page, request }) => {
@@ -39,8 +101,8 @@ test("the map and the API are closed to anyone who hasn't signed in", async ({ p
 test("two operators share presence, drawings and the air picture", async ({ browser }) => {
   const url = roomUrl();
   // Separate contexts = separate operators, each with their own Keycloak account.
-  const alpha = await (await browser.newContext()).newPage();
-  const bravo = await (await browser.newContext()).newPage();
+  const alpha = await openPage(browser);
+  const bravo = await openPage(browser);
   await Promise.all([signIn(alpha, url, "amira"), signIn(bravo, url, "bilal")]);
 
   await expect(alpha.getByTestId("signed-in-as")).toHaveText("Amira Haddad");
@@ -89,7 +151,7 @@ test("two operators share presence, drawings and the air picture", async ({ brow
   await expect(alpha.getByTestId("aircraft-count")).not.toHaveText("0");
 
   // A latecomer gets the persisted map, and sees who drew what.
-  const charlie = await (await browser.newContext()).newPage();
+  const charlie = await openPage(browser);
   await signIn(charlie, url, "chen");
   await expect(charlie.getByTestId("annotations")).toContainText("Patrol box");
   await expect(charlie.getByTestId("annotations")).toContainText("by Amira Haddad");
@@ -102,9 +164,9 @@ test("two operators share presence, drawings and the air picture", async ({ brow
 
 test("each operator sees the map their role, clearance, region and need-to-know allow", async ({ browser }) => {
   const url = roomUrl();
-  const supervisor = await (await browser.newContext()).newPage();
-  const viewer = await (await browser.newContext()).newPage();
-  const northern = await (await browser.newContext()).newPage();
+  const supervisor = await openPage(browser);
+  const viewer = await openPage(browser);
+  const northern = await openPage(browser);
   await Promise.all([signIn(supervisor, url, "amira"), signIn(viewer, url, "dana"), signIn(northern, "/?room=harbor", "bilal")]);
 
   // Amira supervises: drawing tools and the supervision panel.
@@ -166,9 +228,9 @@ async function tokenOf(page: Page): Promise<string> {
 
 test("labelled drawings and aircraft reach only operators cleared for them", async ({ browser }) => {
   const url = roomUrl();
-  const secret = await (await browser.newContext()).newPage();
-  const confidential = await (await browser.newContext()).newPage();
-  const unclassified = await (await browser.newContext()).newPage();
+  const secret = await openPage(browser);
+  const confidential = await openPage(browser);
+  const unclassified = await openPage(browser);
   await Promise.all([signIn(secret, url, "amira"), signIn(confidential, url, "bilal"), signIn(unclassified, url, "dana")]);
   for (const page of [secret, confidential, unclassified]) await expect(page.getByTestId("collab-status")).toHaveText("Live");
 
@@ -213,8 +275,8 @@ test("labelled drawings and aircraft reach only operators cleared for them", asy
 
 test("earthquakes and aircraft history follow the same rules", async ({ browser }) => {
   const url = roomUrl();
-  const everywhere = await (await browser.newContext()).newPage();
-  const northern = await (await browser.newContext()).newPage();
+  const everywhere = await openPage(browser);
+  const northern = await openPage(browser);
   await Promise.all([signIn(everywhere, url, "dana"), signIn(northern, url, "bilal")]);
 
   // Earthquakes are open information: everyone sees those in the regions they cover.
@@ -243,8 +305,8 @@ test("earthquakes and aircraft history follow the same rules", async ({ browser 
 
 test("an area made a geofence raises alerts for the aircraft each operator may see", async ({ browser }) => {
   const url = roomUrl();
-  const supervisor = await (await browser.newContext()).newPage();
-  const viewer = await (await browser.newContext()).newPage();
+  const supervisor = await openPage(browser);
+  const viewer = await openPage(browser);
   await Promise.all([signIn(supervisor, url, "amira"), signIn(viewer, url, "dana")]);
   await expect(supervisor.getByTestId("collab-status")).toHaveText("Live");
 
@@ -279,7 +341,7 @@ test("an area made a geofence raises alerts for the aircraft each operator may s
 test("aircraft that turn back or go dark show as anomalies", async ({ browser }) => {
   // The synthetic feed turns one aircraft back every minute and silences another for 45 s every 135 s.
   test.setTimeout(180_000);
-  const page = await (await browser.newContext()).newPage();
+  const page = await openPage(browser);
   await signIn(page, roomUrl(), "amira");
   const anomalies = page.getByTestId("anomalies");
   await expect(anomalies.locator('[data-kind="course_change"]').first()).toContainText("changed course sharply", { timeout: 90_000 });
@@ -288,8 +350,8 @@ test("aircraft that turn back or go dark show as anomalies", async ({ browser })
 
 test("the audit log records who opened which map, and only supervisors may read it", async ({ browser }) => {
   const url = roomUrl();
-  const supervisor = await (await browser.newContext()).newPage();
-  const viewer = await (await browser.newContext()).newPage();
+  const supervisor = await openPage(browser);
+  const viewer = await openPage(browser);
   await Promise.all([signIn(supervisor, url, "amira"), signIn(viewer, url, "dana")]);
   await expect(viewer.getByTestId("collab-status")).toHaveText("Live");
   const get = async (page: Page, path: string) =>
@@ -323,7 +385,7 @@ test("the audit log records who opened which map, and only supervisors may read 
 });
 
 test("replay shows the recorded air picture, then goes back to live", async ({ browser }) => {
-  const page = await (await browser.newContext()).newPage();
+  const page = await openPage(browser);
   await signIn(page, roomUrl(), "amira");
   await expect(page.getByTestId("aircraft-count")).not.toHaveText("0");
   await page.getByTestId("replay-start").click();
@@ -341,8 +403,8 @@ test("replay shows the recorded air picture, then goes back to live", async ({ b
 
 test("a course of action is written together, submitted, and approved by a supervisor", async ({ browser }) => {
   const url = roomUrl();
-  const author = await (await browser.newContext()).newPage();
-  const supervisor = await (await browser.newContext()).newPage();
+  const author = await openPage(browser);
+  const supervisor = await openPage(browser);
   await Promise.all([signIn(author, url, "bilal"), signIn(supervisor, url, "amira")]);
   await expect(author.getByTestId("collab-status")).toHaveText("Live");
 
@@ -388,7 +450,7 @@ test("a course of action is written together, submitted, and approved by a super
 test("replay keeps the map as it stood: a drawing removed later is still there before its removal", async ({ browser }) => {
   const url = roomUrl();
   const room = new URL(url, "http://localhost").searchParams.get("room")!;
-  const page = await (await browser.newContext()).newPage();
+  const page = await openPage(browser);
   await signIn(page, url, "amira");
   await expect(page.getByTestId("collab-status")).toHaveText("Live");
   const mapAt = async (at: number) =>

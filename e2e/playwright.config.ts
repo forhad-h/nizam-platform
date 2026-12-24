@@ -41,6 +41,8 @@ export default defineConfig({
       url: "http://localhost:1234/health",
       reuseExistingServer: reuse,
       cwd: "..",
+      // Its log (who joined which map, how long that took) shows in CI next to the tests.
+      stdout: "pipe",
     },
     {
       command: "pnpm --filter @nizam/api start",

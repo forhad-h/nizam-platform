@@ -104,7 +104,8 @@ describe("api", async () => {
     const { poller, app } = await setup();
     poller.start();
     const address = await app.listen({ port: 0, host: "127.0.0.1" });
-    const res = await fetch(`${address}/api/tracks/stream`, { headers: await auth({ ttlSec: 1 }) });
+    // Token times are whole seconds, so a 1 s token can be already expired when the request lands; 3 s leaves at least 2.
+    const res = await fetch(`${address}/api/tracks/stream`, { headers: await auth({ ttlSec: 3 }) });
     const text = await res.text(); // resolves once the server ends the stream
     expect(text).toMatch(/^event: tracks\n/);
     expect(text.trimEnd().endsWith("event: expired\ndata: {}")).toBe(true);

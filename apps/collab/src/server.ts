@@ -161,10 +161,14 @@ export function createCollabServer(opts: CollabServerOptions): Server {
      * read-only connection: Hocuspocus drops their document updates.
      */
     async onAuthenticate({ token, documentName, connectionConfig }): Promise<CollabContext> {
+      const started = Date.now();
       const user = await verify(token, documentName);
+      const verified = Date.now();
       const { room, document, access } = await authorize(user, documentName);
       connectionConfig.readOnly = !access.draw;
-      log(`${user.username} joined ${documentName} (${access.admin ? "admin" : access.draw ? "draw" : "read only"})`);
+      log(
+        `${user.username} joined ${documentName} (${access.admin ? "admin" : access.draw ? "draw" : "read only"}; token ${verified - started} ms, policies ${Date.now() - verified} ms)`,
+      );
       audit("map.open", user.username, documentName, "allowed", { access: accessName(access) });
       return { user, room, document, access };
     },

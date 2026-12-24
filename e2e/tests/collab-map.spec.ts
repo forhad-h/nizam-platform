@@ -27,10 +27,18 @@ function watch(page: Page, username: string) {
   page.on("console", (m) => m.type() === "error" && log.push(`${at()} console: ${m.text()}`));
   page.on("pageerror", (e) => log.push(`${at()} page error: ${e.message}`));
   page.on("requestfailed", (r) => log.push(`${at()} request failed: ${r.method()} ${r.url()} ${r.failure()?.errorText ?? ""}`));
-  page.on("response", (r) => r.status() >= 400 && log.push(`${at()} ${r.status()} ${r.request().method()} ${r.url()}`));
+  page.on("response", (r) => {
+    const api = /localhost:(4000|8080)/.test(r.url());
+    if (r.status() >= 400 || api) log.push(`${at()} ${r.status()} ${r.request().method()} ${r.url().slice(0, 120)} (${Math.round(r.request().timing().responseEnd)} ms)`);
+  });
+  page.on("framenavigated", (f) => f === page.mainFrame() && log.push(`${at()} at ${f.url().slice(0, 120)}`));
   page.on("websocket", (ws) => {
     log.push(`${at()} websocket open ${ws.url()}`);
     ws.on("close", () => log.push(`${at()} websocket closed ${ws.url()}`));
+    let sent = 0;
+    let received = 0;
+    ws.on("framesent", () => ++sent <= 2 && log.push(`${at()} websocket frame sent #${sent}`));
+    ws.on("framereceived", () => ++received <= 2 && log.push(`${at()} websocket frame received #${received}`));
   });
   log.push(`${at()} signing in as ${username}`);
 }
@@ -59,6 +67,7 @@ async function signIn(page: Page, url: string, username: string) {
   await page.locator("#password").fill(PASSWORD);
   await page.locator("#kc-login").click();
   await page.waitForURL((u) => u.pathname === "/" && u.search === url.slice(1));
+  pageLogs.get(page)?.push(`${new Date().toISOString().slice(11, 23)} signed in, back in the room`);
 }
 
 test("the map and the API are closed to anyone who hasn't signed in", async ({ page, request }) => {

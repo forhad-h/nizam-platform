@@ -12,7 +12,7 @@ import {
   type RoomAccess,
   type Severity,
 } from "@nizam/core";
-import { ChevronDown, Eye, LogOut, MapPin, MousePointer2, Pencil, Shield, Spline, Square, Trash2 } from "lucide-react";
+import { ChevronDown, Eye, LogOut, MapPin, MousePointer2, Pencil, ScrollText, Shield, Spline, Square, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -518,10 +518,20 @@ export function Sidebar(props: SidebarProps) {
               {roleLabel(me.roles)} · {classificationLabel(me.clearance)} · {me.regions.map(regionLabel).join(", ") || "no regions"}
             </div>
           </div>
-          <Button type="button" size="xs" variant="secondary" onClick={props.onSignOut}>
-            <LogOut />
-            Sign out
-          </Button>
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <Button type="button" size="xs" variant="secondary" onClick={props.onSignOut}>
+              <LogOut />
+              Sign out
+            </Button>
+            {me.mayReadAudit ? (
+              <Button asChild size="xs" variant="outline">
+                <a href={`/audit?room=${encodeURIComponent(room.name)}`} data-testid="audit-link">
+                  <ScrollText />
+                  Audit log
+                </a>
+              </Button>
+            ) : null}
+          </div>
         </div>
       </header>
       {panels.map((id) => sections[id]())}

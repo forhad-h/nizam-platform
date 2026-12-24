@@ -219,7 +219,9 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
   /** Who the API thinks you are, with the attributes the policies look at. */
   app.get("/api/me", async (request) => {
     const { sub, username, name, roles, clearance, regions, needToKnow } = request.operator!;
-    return { sub, username, name, roles, clearance, regions, needToKnow };
+    // Whether to offer the audit log screen; no decision means no offer, not a failed page.
+    const mayReadAudit = opts.audit ? await opts.authorizer.mayReadAudit(request.operator!).catch(() => false) : false;
+    return { sub, username, name, roles, clearance, regions, needToKnow, mayReadAudit };
   });
 
   app.get("/api/config", async () => ({ bbox: opts.bbox, source: opts.poller.status.source }));

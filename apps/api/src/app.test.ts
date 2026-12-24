@@ -46,6 +46,8 @@ describe("api", async () => {
       clearance: "SECRET",
       regions: ["*"],
       needToKnow: ["air", "maritime"],
+      // No audit log in this setup, so nothing to offer.
+      mayReadAudit: false,
     });
     expect((await app.inject("/health")).json()).toEqual({ status: "ok", feed: "ok" });
   });
@@ -336,6 +338,11 @@ describe("api authorization", async () => {
     cleanups.push(() => poller.stop(), () => app.close());
     const supervisor = await as({ username: "amira", roles: ["operator", "supervisor"] });
     const viewer = await as({ username: "dana", roles: ["viewer"] });
+
+    // The web app offers the audit screen only to those who may read it.
+    const offered = async (headers: Record<string, string>) => ((await app.inject({ url: "/api/me", headers })).json() as { mayReadAudit: boolean }).mayReadAudit;
+    expect([await offered(supervisor), await offered(viewer)]).toEqual([true, false]);
+    recorded.length = 0;
 
     await app.inject({ url: "/api/tracks/opensky/abc123/history", headers: viewer });
     await app.inject({ url: "/api/tracks" });

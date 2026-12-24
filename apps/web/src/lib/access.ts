@@ -11,6 +11,8 @@ export const meSchema = z.object({
   clearance: z.string().nullable(),
   regions: z.array(z.string()),
   needToKnow: z.array(z.string()),
+  /** Whether the policies let this operator read the audit log (Plan 15). */
+  mayReadAudit: z.boolean().optional(),
 });
 export type Me = z.infer<typeof meSchema>;
 

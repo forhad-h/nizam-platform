@@ -97,8 +97,9 @@ An `audit_log` table where each row's hash covers the previous row's hash and it
 
 ### Phase 6: After-action and production
 
-**⬜ 16. Replay and after-action review**
-Full operational timeline scrub (map state + tracks + chat), collaborative AAR documents, AI-drafted AAR from operational data.
+**◐ 16. Replay and after-action review** (picture replay done)
+Done: **Replay** in the Air picture panel scrubs or plays (1×, 10×, 60×) the recorded air picture over the span the track store keeps. The API (`GET /api/replay`, `GET /api/replay/picture?at=`) gives each track's latest report at that moment (dropping tracks silent for longer than three polls, at least three minutes) and filters and redacts it for the operator exactly as the live picture; the banner follows what is on screen, and the map shows a replay marker. Drawings, alerts and anomalies stay live.
+Still to do: map state over time (keeping snapshots of each room's document), alerts and audit events on the timeline, collaborative AAR documents, and the AI-drafted AAR, which needs a model API key from Forhad.
 
 **⬜ 17. 3D and GPU layers**
 Cesium 3D view and deck.gl layers (heatmaps, hexbins, paths) for dense pictures.

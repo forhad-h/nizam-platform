@@ -75,6 +75,31 @@ export async function trackHistory(pool: Pool, number: string, sinceMs: number, 
   }).reverse();
 }
 
+/**
+ * The recorded picture at a past time (epoch ms), for replay (Plan 16): each
+ * track's latest report at or before `atMs`, if it is no older than
+ * `staleMs` (a track that stopped reporting drops out, as it does live).
+ */
+export async function pictureAt(pool: Pool, atMs: number, staleMs = 180_000, limit = 5_000): Promise<Track[]> {
+  const { rows } = await pool.query<{ raw_payload: unknown }>(
+    `SELECT DISTINCT ON (o.track_id) o.raw_payload FROM track_observations o
+     WHERE o.ts <= to_timestamp($1 / 1000.0) AND o.ts > to_timestamp(($1 - $2) / 1000.0)
+     ORDER BY o.track_id, o.ts DESC LIMIT $3`,
+    [atMs, staleMs, limit],
+  );
+  return rows.flatMap((r) => {
+    const parsed = trackSchema.safeParse(r.raw_payload);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
+
+/** The span of recorded history (epoch ms), or null when nothing is recorded yet. */
+export async function historySpan(pool: Pool): Promise<{ from: number; to: number } | null> {
+  const { rows } = await pool.query<{ from: Date | null; to: Date | null }>(`SELECT min(ts) AS "from", max(ts) AS "to" FROM track_observations`);
+  const r = rows[0];
+  return r?.from && r.to ? { from: r.from.getTime(), to: r.to.getTime() } : null;
+}
+
 /** Deletes reports older than a time (epoch ms), and tracks with none left. Returns how many reports went. */
 export async function pruneTrackHistory(pool: Pool, olderThanMs: number): Promise<number> {
   const { rowCount } = await pool.query("DELETE FROM track_observations WHERE ts < to_timestamp($1 / 1000.0)", [olderThanMs]);

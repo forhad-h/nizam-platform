@@ -33,6 +33,12 @@ const actions = (a: { read: boolean; draw: boolean; admin: boolean } | undefined
 describe.skipIf(!CERBOS_URL)("Cerbos authorizer (live PDP)", () => {
   const authz = createCerbosAuthorizer({ url: CERBOS_URL! });
 
+  it("lets only cleared supervisors read the audit log", async () => {
+    const readers = [];
+    for (const user of [amira, bilal, chen, dana]) if (await authz.mayReadAudit(user)) readers.push(user.username);
+    expect(readers).toEqual(["amira"]);
+  });
+
   it("gives each demo operator different rights in the demo rooms", async () => {
     const table: Record<string, Record<string, string>> = {};
     for (const user of [amira, bilal, chen, dana]) {

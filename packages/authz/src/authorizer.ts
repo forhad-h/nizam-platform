@@ -47,6 +47,8 @@ export interface Authorizer {
   rooms(user: Identity, rooms: readonly Room[]): Promise<Map<string, RoomAccess>>;
   /** The slices of the picture (labelled or not) the operator may view, as sliceKey()s. */
   trackSlices(user: Identity, slices: readonly TrackSlice[]): Promise<Set<string>>;
+  /** Whether the operator may read the audit log (Plan 15). */
+  mayReadAudit(user: Identity): Promise<boolean>;
 }
 
 export async function roomAccess(authz: Authorizer, user: Identity, room: Room): Promise<RoomAccess> {
@@ -146,6 +148,13 @@ export function createCerbosAuthorizer(opts: CerbosAuthorizerOptions): Authorize
         }
       }
       return out;
+    },
+
+    async mayReadAudit(user) {
+      const decision = await ask("audit access", (signal) =>
+        cerbos.checkResource({ principal: principalFor(user), resource: { kind: "audit_log", id: "nizam" }, actions: ["read"] }, { signal }),
+      );
+      return decision.isAllowed("read") === true;
     },
   };
 }

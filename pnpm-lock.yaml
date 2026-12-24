@@ -57,8 +57,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/feeds
       bayt-al-hikma:
-        specifier: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.8.0/bayt-al-hikma-0.8.0.tgz
-        version: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.8.0/bayt-al-hikma-0.8.0.tgz
+        specifier: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.11.0/bayt-al-hikma-0.11.0.tgz
+        version: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.11.0/bayt-al-hikma-0.11.0.tgz
       fastify:
         specifier: ^5.12.10
         version: 5.12.10
@@ -100,8 +100,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/core
       bayt-al-hikma:
-        specifier: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.8.0/bayt-al-hikma-0.8.0.tgz
-        version: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.8.0/bayt-al-hikma-0.8.0.tgz
+        specifier: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.11.0/bayt-al-hikma-0.11.0.tgz
+        version: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.11.0/bayt-al-hikma-0.11.0.tgz
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -200,8 +200,8 @@ importers:
   packages/core:
     dependencies:
       bayt-al-hikma:
-        specifier: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.8.0/bayt-al-hikma-0.8.0.tgz
-        version: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.8.0/bayt-al-hikma-0.8.0.tgz
+        specifier: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.11.0/bayt-al-hikma-0.11.0.tgz
+        version: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.11.0/bayt-al-hikma-0.11.0.tgz
       yjs:
         specifier: ^13.6.33
         version: 13.6.33
@@ -214,6 +214,9 @@ importers:
       '@nizam/core':
         specifier: workspace:*
         version: link:../core
+      bayt-al-hikma:
+        specifier: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.11.0/bayt-al-hikma-0.11.0.tgz
+        version: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.11.0/bayt-al-hikma-0.11.0.tgz
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -228,8 +231,8 @@ importers:
         specifier: workspace:*
         version: link:../core
       bayt-al-hikma:
-        specifier: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.8.0/bayt-al-hikma-0.8.0.tgz
-        version: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.8.0/bayt-al-hikma-0.8.0.tgz
+        specifier: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.11.0/bayt-al-hikma-0.11.0.tgz
+        version: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.11.0/bayt-al-hikma-0.11.0.tgz
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -2199,11 +2202,12 @@ packages:
     engines: {node: '>=6.0.0'}
     hasBin: true
 
-  bayt-al-hikma@https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.8.0/bayt-al-hikma-0.8.0.tgz:
-    resolution: {integrity: sha512-PdutdpTI6vBvjYmVCFlMterjlOY8jDNCqka3z82uoShK56d6ZBMBI8VIcew/IAHtyWzUZIv6PWGHuuMJxZ05lw==, tarball: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.8.0/bayt-al-hikma-0.8.0.tgz}
-    version: 0.8.0
+  bayt-al-hikma@https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.11.0/bayt-al-hikma-0.11.0.tgz:
+    resolution: {integrity: sha512-xr6gGAM4NuMULrSVp7fxydxk9sGuDSVGw3ncqtogPmVkUZCLcr9UAPPaaymgRQQrCw7x788fLfNn/LU7MO7FMA==, tarball: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.11.0/bayt-al-hikma-0.11.0.tgz}
+    version: 0.11.0
     engines: {node: '>=22.12.0'}
     peerDependencies:
+      '@automerge/automerge': ^3.6.0
       '@opentelemetry/context-async-hooks': 3.2.0
       '@opentelemetry/exporter-metrics-otlp-http': 0.303.0
       '@opentelemetry/exporter-trace-otlp-http': 0.303.0
@@ -2211,6 +2215,8 @@ packages:
       '@opentelemetry/sdk-metrics': 3.2.0
       '@opentelemetry/sdk-trace': 3.2.0
     peerDependenciesMeta:
+      '@automerge/automerge':
+        optional: true
       '@opentelemetry/context-async-hooks':
         optional: true
       '@opentelemetry/exporter-metrics-otlp-http':
@@ -5787,7 +5793,7 @@ snapshots:
 
   baseline-browser-mapping@2.11.45: {}
 
-  bayt-al-hikma@https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.8.0/bayt-al-hikma-0.8.0.tgz:
+  bayt-al-hikma@https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.11.0/bayt-al-hikma-0.11.0.tgz:
     dependencies:
       '@opentelemetry/api': 1.10.0
       h3-js: 4.5.0

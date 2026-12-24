@@ -1,6 +1,6 @@
 import { AUDIENCES, createTokenVerifier, issuerFromEnv } from "@nizam/auth";
 import { cerbosUrlFromEnv, createCerbosAuthorizer } from "@nizam/authz";
-import { createPool, migrate } from "@nizam/db";
+import { AuditLog, createPool, migrate } from "@nizam/db";
 import { createCollabServer } from "./server";
 
 // Local settings from the repo-root .env, if there is one (real env vars win).
@@ -17,8 +17,12 @@ const verifier = createTokenVerifier({ issuer: issuerFromEnv(), audience: AUDIEN
 
 const authorizer = createCerbosAuthorizer({ url: cerbosUrlFromEnv() });
 
+// The hash-chained audit log (Plan 15), shared with the API.
+const audit = new AuditLog(pool, (msg) => console.error(`[collab] audit: ${msg}`));
+
 const server = createCollabServer({
   pool,
+  audit,
   verifier,
   authorizer,
   port: Number(process.env.COLLAB_PORT ?? 1234),
@@ -30,6 +34,7 @@ console.log(`[collab] accepting operator tokens from ${verifier.issuer}; room ac
 // Flush pending document writes to Postgres before closing the pool.
 const shutdown = async () => {
   await server.destroy();
+  await audit.flush();
   await pool.end();
   process.exit(0);
 };

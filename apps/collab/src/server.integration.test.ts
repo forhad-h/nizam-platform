@@ -4,7 +4,7 @@ import { createTestIssuer, type TestIssuer } from "@nizam/auth/testing";
 import type { Authorizer } from "@nizam/authz";
 import { createStaticAuthorizer, createUnavailableAuthorizer } from "@nizam/authz/testing";
 import { addAnnotation, colorForId, dominates, isLevel, listAnnotations, peersFromAwareness, removeAnnotation, updateAnnotation } from "@nizam/core";
-import { createPool, listGeofences, migrate, type Pool } from "@nizam/db";
+import { createPool, listGeofences, migrate, type AuditEntry, type Pool } from "@nizam/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { ACCESS_REVOKED, SESSION_EXPIRED, createCollabServer } from "./server";
@@ -56,6 +56,9 @@ describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
   let pool: Pool;
   let server: Server;
   let issuer: TestIssuer;
+  // What the servers record in the audit log (Plan 15).
+  const audited: AuditEntry[] = [];
+  const auditOf = (resource: string) => audited.filter((e) => e.resource === resource).map((e) => `${e.action} ${e.actor} ${e.outcome}`);
   const docName = `test-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const start = async (refreshLeadMs?: number, authorizer: Authorizer = createStaticAuthorizer()) => {
     const s = createCollabServer({
@@ -70,6 +73,7 @@ describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
       quiet: true,
       stopOnSignals: false,
       log: () => {},
+      audit: { record: (e) => audited.push(e) },
     });
     await s.listen();
     return s;
@@ -229,6 +233,8 @@ describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
       expect(refused.denied()).toBe(`amira may not open room "${sealed}"`);
       expect(blind.denied()).toContain("policy decision point unreachable");
       expect(refused.provider.isSynced || blind.provider.isSynced).toBe(false);
+      // Both refusals are audited: one decided, one that could not be.
+      expect(auditOf(sealed).sort()).toEqual(["map.open amira denied", "map.open amira error"]);
       refused.provider.destroy();
       blind.provider.destroy();
     } finally {
@@ -284,6 +290,8 @@ describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
     for (const x of [a, b, c]) {
       await until(() => labels(x.document).join() === "Box/Bilal Qureshi,Pin/Chen Wei", "box restored");
     }
+    expect(auditOf(name)).toContain("map.change chen denied");
+    expect(auditOf(name).filter((e) => e.startsWith("map.open")).sort()).toEqual(["map.open amira allowed", "map.open bilal allowed", "map.open chen allowed"]);
 
     // Chen may change Chen's own pin.
     const pin = listAnnotations(c.document).find((x) => x.label === "Pin")!;

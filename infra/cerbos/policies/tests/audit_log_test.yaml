@@ -1,0 +1,31 @@
+name: AuditLogAccess
+description: Only supervisors with a recognised clearance read the audit log.
+tests:
+  - name: reading the audit log
+    input:
+      principals: [amira, bilal, chen, dana, bare, bogus, guest]
+      resources: [audit_log]
+      actions: [read]
+    expected:
+      - principal: amira
+        resource: audit_log
+        actions: { read: EFFECT_ALLOW }
+      - principal: bilal
+        resource: audit_log
+        actions: { read: EFFECT_DENY }
+      - principal: chen
+        resource: audit_log
+        actions: { read: EFFECT_DENY }
+      - principal: dana
+        resource: audit_log
+        actions: { read: EFFECT_DENY }
+      - principal: bare
+        resource: audit_log
+        actions: { read: EFFECT_DENY }
+      # A supervisor whose clearance the policies don't know.
+      - principal: bogus
+        resource: audit_log
+        actions: { read: EFFECT_DENY }
+      - principal: guest
+        resource: audit_log
+        actions: { read: EFFECT_DENY }

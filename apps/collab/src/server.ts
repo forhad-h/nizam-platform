@@ -12,7 +12,7 @@ import {
   type Room,
   type RoomAccess,
 } from "@nizam/core";
-import { loadDocumentState, storeDocumentState, type Pool } from "@nizam/db";
+import { loadDocumentState, storeDocumentState, type AuditEntry, type Pool } from "@nizam/db";
 import { applyCorrections, reviewUpdate, type Correction } from "./guard";
 
 /** Map documents are named like "map-default", or "map-default.secret" for a classified layer (Plan 06). */
@@ -53,6 +53,8 @@ export interface CollabServerOptions {
   quiet?: boolean;
   stopOnSignals?: boolean;
   log?: (msg: string) => void;
+  /** The hash-chained audit log (Plan 15): opening maps, renewals refused, changes put back. */
+  audit?: { record(entry: AuditEntry): void };
 }
 
 /**
@@ -94,8 +96,11 @@ export function createCollabServer(opts: CollabServerOptions): Server {
    * with its stack. A bare { reason } gives the client the cause and keeps the
    * log to our one line.
    */
-  const deny = (documentName: string, reason: string) => {
+  const audit = (action: string, actor: string, resource: string, outcome: AuditEntry["outcome"], detail?: Record<string, unknown>) =>
+    opts.audit?.record({ service: "collab", actor, action, resource, outcome, ...(detail ? { detail } : {}) });
+  const deny = (documentName: string, reason: string, actor = "anonymous", action = "map.open", outcome: AuditEntry["outcome"] = "denied") => {
     log(`refused ${documentName}: ${reason}`);
+    audit(action, actor, documentName, outcome, { reason });
     return { reason };
   };
   const verify = async (token: string, documentName: string): Promise<Identity> => {
@@ -106,20 +111,21 @@ export function createCollabServer(opts: CollabServerOptions): Server {
     }
   };
   /** Room access from the policies. Fails closed: no decision means no access. */
-  const authorize = async (user: Identity, documentName: string): Promise<{ room: Room; document: MapDocument; access: RoomAccess }> => {
+  const authorize = async (user: Identity, documentName: string, action = "map.open"): Promise<{ room: Room; document: MapDocument; access: RoomAccess }> => {
     const document = parseMapDocument(documentName);
     const room = roomForDocument(document);
     let access: RoomAccess;
     try {
       access = await roomAccess(opts.authorizer, user, room);
     } catch (err) {
-      throw deny(documentName, err instanceof Error ? err.message : String(err));
+      throw deny(documentName, err instanceof Error ? err.message : String(err), user.username, action, "error");
     }
     if (!access.read) {
-      throw deny(documentName, `${user.username} may not open ${document.layer ? `the ${document.layer} layer of room` : "room"} "${room.name}"`);
+      throw deny(documentName, `${user.username} may not open ${document.layer ? `the ${document.layer} layer of room` : "room"} "${room.name}"`, user.username, action);
     }
     return { room, document, access };
   };
+  const accessName = (access: RoomAccess) => (access.admin ? "admin" : access.draw ? "draw" : "read");
 
   // Corrections owed for the message a connection is handling (see guard.ts).
   const pending = new WeakMap<Connection, Correction[]>();
@@ -159,6 +165,7 @@ export function createCollabServer(opts: CollabServerOptions): Server {
       const { room, document, access } = await authorize(user, documentName);
       connectionConfig.readOnly = !access.draw;
       log(`${user.username} joined ${documentName} (${access.admin ? "admin" : access.draw ? "draw" : "read only"})`);
+      audit("map.open", user.username, documentName, "allowed", { access: accessName(access) });
       return { user, room, document, access };
     },
 
@@ -178,13 +185,14 @@ export function createCollabServer(opts: CollabServerOptions): Server {
           log(`session expired for ${context.user.username} on ${documentName}`);
           throw { reason: SESSION_EXPIRED, code: 4401 };
         }
-        throw deny(documentName, err instanceof Error ? err.message : String(err));
+        throw deny(documentName, err instanceof Error ? err.message : String(err), context.user.username, "map.renew");
       });
-      if (user.sub !== context.user.sub) throw deny(documentName, "token belongs to a different operator");
-      const { room, document, access } = await authorize(user, documentName).catch((err: unknown) => {
+      if (user.sub !== context.user.sub) throw deny(documentName, "token belongs to a different operator", context.user.username, "map.renew");
+      const { room, document, access } = await authorize(user, documentName, "map.renew").catch((err: unknown) => {
         throw { reason: ACCESS_REVOKED, code: 4403, cause: err };
       });
       connection.readOnly = !access.draw;
+      if (accessName(access) !== accessName(context.access)) audit("map.renew", user.username, documentName, "allowed", { access: accessName(access) });
       watchExpiry(connection, user);
       return { user, room, document, access };
     },
@@ -208,7 +216,10 @@ export function createCollabServer(opts: CollabServerOptions): Server {
       if (!corrections) return;
       pending.delete(connection);
       const applied = applyCorrections(document, corrections, POLICY_ORIGIN);
-      if (applied > 0) log(`corrected ${applied} change(s) by ${context.user.username} on ${document.name}`);
+      if (applied > 0) {
+        log(`corrected ${applied} change(s) by ${context.user.username} on ${document.name}`);
+        audit("map.change", context.user.username, document.name, "denied", { changesPutBack: applied });
+      }
     },
 
     /**

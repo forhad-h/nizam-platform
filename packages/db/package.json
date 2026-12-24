@@ -3,16 +3,18 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Postgres + PostGIS access: migrations and the collaboration document store.",
+  "description": "Postgres + PostGIS access: migrations, the collaboration document store, the track store and the audit log.",
   "exports": {
     ".": "./src/index.ts"
   },
   "scripts": {
     "migrate": "tsx src/cli.ts",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "audit:verify": "tsx src/audit-cli.ts"
   },
   "dependencies": {
     "@nizam/core": "workspace:*",
+    "bayt-al-hikma": "https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.11.0/bayt-al-hikma-0.11.0.tgz",
     "pg": "^8.23.1"
   },
   "devDependencies": {

@@ -1,6 +1,6 @@
 import { AUDIENCES, createTokenVerifier, issuerFromEnv } from "@nizam/auth";
 import { cerbosUrlFromEnv, createCerbosAuthorizer } from "@nizam/authz";
-import { createPool, listGeofences, migrate, trackHistory } from "@nizam/db";
+import { AuditLog, createPool, listGeofences, migrate, readAudit, trackHistory, verifyAuditLog } from "@nizam/db";
 import { FeedPoller, TrackPoller } from "@nizam/feeds";
 import { buildApi } from "./app";
 import { loadConfig } from "./config";
@@ -61,6 +61,9 @@ const stopAnomalies = poller.subscribe((snapshot) => {
 
 const verifier = createTokenVerifier({ issuer: issuerFromEnv(), audience: AUDIENCES.api });
 const authorizer = createCerbosAuthorizer({ url: cerbosUrlFromEnv() });
+// The hash-chained audit log of every request (Plan 15), shared with the collab server.
+const auditLog = new AuditLog(pool, (msg) => console.error(`[api] audit: ${msg}`));
+
 const app = await buildApi({
   poller,
   bbox: config.bbox,
@@ -72,6 +75,7 @@ const app = await buildApi({
   alerts,
   anomalies,
   ...(config.historyHours > 0 ? { history: (n: string, since: number) => trackHistory(pool, n, since) } : {}),
+  audit: { record: (e) => auditLog.record(e), recent: (o) => readAudit(pool, o), verify: () => verifyAuditLog(pool) },
 });
 poller.start();
 quakes?.start();
@@ -86,6 +90,7 @@ const shutdown = async () => {
   stopAlerts();
   stopAnomalies();
   await app.close();
+  await auditLog.flush();
   await pool.end();
   process.exit(0);
 };

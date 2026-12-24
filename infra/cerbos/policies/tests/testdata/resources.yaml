@@ -51,3 +51,6 @@ resources:
     kind: track
     id: strait-north:public
     attr: { classification: UNCLASSIFIED, region: strait-north, compartments: [] }
+  audit_log:
+    kind: audit_log
+    id: nizam

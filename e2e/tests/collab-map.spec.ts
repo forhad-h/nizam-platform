@@ -375,12 +375,12 @@ test("a course of action is written together, submitted, and approved by a super
 
   supervisor.once("dialog", (d) => void d.accept("Good to go"));
   await expect(supervisor.getByTestId("coa-status")).toHaveText("under review", { timeout: 10_000 });
-  await supervisor.getByRole("button", { name: "Approve" }).click();
+  await supervisor.getByRole("button", { name: "Approve", exact: true }).click();
   for (const page of [supervisor, author]) {
     await expect(page.getByTestId("coa-status")).toHaveText("approved", { timeout: 10_000 });
   }
   await expect(author.getByTestId("coa-decision")).toContainText("approved by amira");
   await expect(author.getByTestId("coa-decision")).toContainText("Good to go");
   // Bilal may not approve, so he is offered no decision.
-  await expect(author.getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await expect(author.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
 });

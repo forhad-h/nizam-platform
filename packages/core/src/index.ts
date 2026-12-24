@@ -8,3 +8,4 @@ export * from "./track-labels";
 export * from "./quakes";
 export * from "./alerts";
 export * from "./anomalies";
+export * from "./coas";

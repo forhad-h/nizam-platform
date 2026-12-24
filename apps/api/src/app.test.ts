@@ -1,8 +1,9 @@
 import { createTestIssuer } from "@nizam/auth/testing";
 import type { Authorizer } from "@nizam/authz";
 import { createStaticAuthorizer, createUnavailableAuthorizer } from "@nizam/authz/testing";
-import { dominates, isLevel, regionOf, type Alert, type Anomaly, type Track } from "@nizam/core";
-import type { AuditEntry, AuditRow } from "@nizam/db";
+import { addCoa, coaDigest, dominates, isLevel, listCoas, regionOf, type Alert, type Anomaly, type Track } from "@nizam/core";
+import { CoaConflict, type AuditEntry, type AuditRow, type CoaDecision } from "@nizam/db";
+import * as Y from "yjs";
 import { FeedPoller, SyntheticQuakeSource, SyntheticSource, TrackPoller } from "@nizam/feeds";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApi, type HistoryPayload, type QuakesPayload, type RoomEntry, type TracksPayload } from "./app";
@@ -387,6 +388,78 @@ describe("api authorization", async () => {
     expect(body.snapshot!.tracks.map((t) => t.id).sort()).toEqual(["syn00000", "syn00001", "syn00002"]);
     expect(body.snapshot!.tracks.every((t) => t.callsign === null)).toBe(true);
     expect(body.classification).toBe("UNCLASSIFIED");
+  });
+
+  it("lets drawers submit plans and other supervisors decide on them, once", async () => {
+    const doc = new Y.Doc();
+    const coa = addCoa(doc, { title: "Screen the strait", createdBy: "Bilal" });
+    const decisions: CoaDecision[] = [];
+    const latest = () => new Map(decisions.map((d) => [d.coaId, d]));
+    const poller = new TrackPoller({ source: new SyntheticSource(1, 1, () => 1_000), bbox, intervalMs: 60_000 });
+    const app = await buildApi({
+      poller,
+      bbox,
+      verifier: issuer.verifier("nizam-api"),
+      authorizer: createStaticAuthorizer(),
+      coas: {
+        statuses: async () => latest(),
+        history: async () => decisions,
+        saved: async () => listCoas(doc),
+        decide: async (d) => {
+          const current = latest().get(d.coaId)?.status ?? "draft";
+          if (current !== d.from) throw new CoaConflict(current);
+          const made = { ...d, status: d.to, note: d.note ?? "", seq: decisions.length + 1, at: 1 };
+          decisions.push(made);
+          return made;
+        },
+      },
+    });
+    cleanups.push(() => poller.stop(), () => app.close());
+    const bilal = await as({ sub: "user-bilal", username: "bilal", roles: ["operator"] });
+    const amira = await as({ sub: "user-amira", username: "amira", roles: ["operator", "supervisor"] });
+    const dana = await as({ sub: "user-dana", username: "dana", roles: ["viewer"] });
+    const decide = (headers: Record<string, string>, from: string, to: string, id = coa.id) =>
+      app.inject({ method: "POST", url: `/api/rooms/default/coas/${id}/decision`, headers, payload: { from, to } });
+
+    expect((await decide(dana, "draft", "under_review")).statusCode).toBe(403);
+    expect((await decide(bilal, "draft", "approved")).statusCode).toBe(400);
+    expect((await decide(bilal, "draft", "under_review", "missing")).statusCode).toBe(409);
+    expect((await decide(bilal, "draft", "under_review")).statusCode).toBe(200);
+    expect((await decide(bilal, "under_review", "approved")).json()).toMatchObject({ error: "only a supervisor of this room may decide on plans" });
+    expect((await decide(amira, "draft", "under_review")).json()).toMatchObject({ current: "under_review" });
+    const approved = await decide(amira, "under_review", "approved");
+    expect(approved.json()).toMatchObject({ status: "approved", actor: "amira", digest: await coaDigest(listCoas(doc)[0]!) });
+    expect(approved.json()).not.toHaveProperty("content");
+    const listed = (await app.inject({ url: "/api/rooms/default/coas", headers: dana })).json() as { decisions: Record<string, { status: string }> };
+    expect(listed.decisions[coa.id]!.status).toBe("approved");
+  });
+
+  it("doesn't let a supervisor approve a plan they submitted", async () => {
+    const doc = new Y.Doc();
+    const coa = addCoa(doc, { title: "Mine", createdBy: "Amira" });
+    const decisions: CoaDecision[] = [];
+    const poller = new TrackPoller({ source: new SyntheticSource(1, 1, () => 1_000), bbox, intervalMs: 60_000 });
+    const app = await buildApi({
+      poller,
+      bbox,
+      verifier: issuer.verifier("nizam-api"),
+      authorizer: createStaticAuthorizer(),
+      coas: {
+        statuses: async () => new Map(decisions.map((d) => [d.coaId, d])),
+        history: async () => decisions,
+        saved: async () => listCoas(doc),
+        decide: async (d) => {
+          const made = { ...d, status: d.to, note: "", seq: 1, at: 1 };
+          decisions.push(made);
+          return made;
+        },
+      },
+    });
+    cleanups.push(() => poller.stop(), () => app.close());
+    const amira = await as({ sub: "user-amira", username: "amira", roles: ["operator", "supervisor"] });
+    const post = (to: string, from: string) => app.inject({ method: "POST", url: `/api/rooms/default/coas/${coa.id}/decision`, headers: amira, payload: { from, to } });
+    expect((await post("under_review", "draft")).statusCode).toBe(200);
+    expect((await post("approved", "under_review")).statusCode).toBe(403);
   });
 
   it("lists the rooms an operator may open, with their rights", async () => {

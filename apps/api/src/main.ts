@@ -1,7 +1,9 @@
 import { AUDIENCES, createTokenVerifier, issuerFromEnv } from "@nizam/auth";
 import { cerbosUrlFromEnv, createCerbosAuthorizer } from "@nizam/authz";
-import { AuditLog, createPool, historySpan, listGeofences, migrate, pictureAt, readAudit, trackHistory, verifyAuditLog } from "@nizam/db";
+import { AuditLog, coaHistory, coaStatuses, createPool, decideCoa, historySpan, loadDocumentState, listGeofences, migrate, pictureAt, readAudit, trackHistory, verifyAuditLog } from "@nizam/db";
 import { FeedPoller, TrackPoller } from "@nizam/feeds";
+import { listCoas } from "@nizam/core";
+import * as Y from "yjs";
 import { buildApi } from "./app";
 import { loadConfig } from "./config";
 import { AnomalyDetector } from "./anomalies";
@@ -80,6 +82,17 @@ const app = await buildApi({
         replay: { pictureAt: (at: number) => pictureAt(pool, at, Math.max(180_000, 3 * config.pollIntervalMs)), span: () => historySpan(pool) },
       }
     : {}),
+  coas: {
+    statuses: (doc) => coaStatuses(pool, doc),
+    history: (doc, id) => coaHistory(pool, doc, id),
+    decide: (d) => decideCoa(pool, d),
+    saved: async (doc) => {
+      const state = await loadDocumentState(pool, doc);
+      const ydoc = new Y.Doc();
+      if (state) Y.applyUpdate(ydoc, state);
+      return listCoas(ydoc);
+    },
+  },
   audit: { record: (e) => auditLog.record(e), recent: (o) => readAudit(pool, o), verify: () => verifyAuditLog(pool) },
 });
 poller.start();

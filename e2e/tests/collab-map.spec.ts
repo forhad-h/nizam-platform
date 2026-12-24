@@ -338,3 +338,49 @@ test("replay shows the recorded air picture, then goes back to live", async ({ b
   await expect(page.getByTestId("replay-banner")).toHaveCount(0);
   await expect(page.getByTestId("aircraft-count")).not.toHaveText("0");
 });
+
+test("a course of action is written together, submitted, and approved by a supervisor", async ({ browser }) => {
+  const url = roomUrl();
+  const author = await (await browser.newContext()).newPage();
+  const supervisor = await (await browser.newContext()).newPage();
+  await Promise.all([signIn(author, url, "bilal"), signIn(supervisor, url, "amira")]);
+  await expect(author.getByTestId("collab-status")).toHaveText("Live");
+
+  // Bilal draws a point, writes a plan with one phase and links the point.
+  await author.keyboard.press("p");
+  await clickMap(author, 0.5, 0.5);
+  await author.keyboard.press("Escape");
+  await author.getByText("Untitled point").click();
+  await author.getByLabel("Label").fill("Rally point");
+  await author.getByLabel("Label").press("Enter");
+  // The point stays selected, ready to link.
+  await author.getByRole("button", { name: "New plan" }).click();
+  await author.getByLabel("Plan title").fill("Screen the strait");
+  await author.getByLabel("Plan summary").fill("Two pairs hold the north.");
+  await author.getByRole("button", { name: "Add phase" }).click();
+  await author.getByRole("button", { name: "Link the selected drawing" }).click();
+  await expect(author.getByTestId("coa-editor")).toContainText("Rally point");
+  await expect(author.getByTestId("coa-timeline")).toBeVisible();
+
+  // Amira sees it live, and the summary Bilal wrote.
+  await supervisor.getByTestId("coas").getByText("Screen the strait").click();
+  await expect(supervisor.getByLabel("Plan summary")).toHaveValue("Two pairs hold the north.");
+
+  // Submitting waits until the server has saved the plan, which it does every few seconds.
+  await expect(async () => {
+    await author.getByRole("button", { name: "Submit for review" }).click();
+    await expect(author.getByTestId("coa-status")).toHaveText("under review", { timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(author.getByLabel("Plan title")).toBeDisabled();
+
+  supervisor.once("dialog", (d) => void d.accept("Good to go"));
+  await expect(supervisor.getByTestId("coa-status")).toHaveText("under review", { timeout: 10_000 });
+  await supervisor.getByRole("button", { name: "Approve", exact: true }).click();
+  for (const page of [supervisor, author]) {
+    await expect(page.getByTestId("coa-status")).toHaveText("approved", { timeout: 10_000 });
+  }
+  await expect(author.getByTestId("coa-decision")).toContainText("approved by amira");
+  await expect(author.getByTestId("coa-decision")).toContainText("Good to go");
+  // Bilal may not approve, so he is offered no decision.
+  await expect(author.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+});

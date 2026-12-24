@@ -86,7 +86,7 @@ export function classificationLabel(level: string | undefined | null): string {
  * access calls for it. The server enforces the same rules; this keeps people
  * from being offered what they can't do.
  */
-export type PanelId = "operators" | "alerts" | "draw" | "annotations" | "supervision" | "air" | "hazards";
+export type PanelId = "operators" | "alerts" | "draw" | "annotations" | "coas" | "supervision" | "air" | "hazards";
 
 export interface PanelContext {
   access: RoomAccess;
@@ -100,6 +100,8 @@ export const PANELS: ReadonlyArray<{ id: PanelId; show: (c: PanelContext) => boo
   { id: "alerts", show: (c) => c.scope.length > 0 },
   { id: "draw", show: (c) => c.access.draw },
   { id: "annotations", show: () => true },
+  // Courses of action (Plan 11): everyone in the room reads them; the panel offers only what their access allows.
+  { id: "coas", show: () => true },
   { id: "supervision", show: (c) => c.access.admin },
   { id: "air", show: (c) => c.scope.some((s) => s.endsWith(":air")) },
   { id: "hazards", show: (c) => c.scope.some((s) => s.endsWith(":public")) },

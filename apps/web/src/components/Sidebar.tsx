@@ -29,10 +29,12 @@ import { accessLabel, classificationLabel, panelsFor, regionLabel, roleLabel, ty
 import { canFinish, type Draft } from "@/lib/draft";
 import { relabelOptions, roomLevel } from "@/lib/layers";
 import type { Collab, LabelledAnnotation } from "@/lib/useCollab";
+import type { Coas } from "@/lib/useCoas";
 import { SPEEDS, type Replay } from "@/lib/useReplay";
 import type { TrackFeed } from "@/lib/useTracks";
 import { cn } from "@/lib/utils";
 import { ClassificationBanner } from "./ClassificationBanner";
+import { CoaPanel } from "./CoaPanel";
 
 export type Mode = "select" | AnnotationKind;
 
@@ -86,6 +88,8 @@ interface SidebarProps {
   onToggleQuakes: (show: boolean) => void;
   /** Replay of the recorded air picture (Plan 16). */
   replay: Replay;
+  /** The room's courses of action (Plan 11). */
+  coas: Coas;
 }
 
 function Dot({ color }: { color: string }) {
@@ -429,6 +433,19 @@ export function Sidebar(props: SidebarProps) {
             ))}
           </ul>
         )}
+      </Section>
+    ),
+    coas: () => (
+      <Section title={`Courses of action (${props.coas.coas.length})`} key="coas">
+        <CoaPanel
+          doc={collab.doc}
+          coas={props.coas}
+          access={access}
+          me={{ sub: me.sub, name: operator.name }}
+          annotations={collab.annotations.filter((a) => !a.layer).map((a) => ({ id: a.id, label: a.label, kind: KIND_LABEL[a.kind] }))}
+          selectedId={props.selectedId}
+          onSelect={(id) => props.onSelect(id)}
+        />
       </Section>
     ),
     supervision: () => (

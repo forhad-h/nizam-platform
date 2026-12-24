@@ -2,7 +2,11 @@ import cors from "@fastify/cors";
 import { AuthError, bearerToken, type Identity, type TokenVerifier } from "@nizam/auth";
 import { aggregateOf, ALL_LABELLED_TRACK_SLICES, AuthzUnavailable, TrackView, type Authorizer } from "@nizam/authz";
 import {
+  coaDigest,
+  coaContent,
+  COA_STATUSES,
   highest,
+  transitionFor,
   parseMapDocument,
   levelsAbove,
   levelSlug,
@@ -13,6 +17,8 @@ import {
   roomFor,
   roomForDocument,
   type Alert,
+  type Coa,
+  type CoaStatus,
   type Anomaly,
   type BBox,
   type FeedStatus,
@@ -23,7 +29,7 @@ import {
   type Track,
   type TrackSnapshot,
 } from "@nizam/core";
-import type { AuditCheck, AuditEntry, AuditRow } from "@nizam/db";
+import { CoaConflict, type AuditCheck, type AuditEntry, type AuditRow, type CoaDecision } from "@nizam/db";
 import type { FeedPoller, TrackPoller } from "@nizam/feeds";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { AlertSource, RawAlert } from "./geofences";
@@ -86,6 +92,13 @@ export interface BuildApiOptions {
   alerts?: AlertSource;
   /** A track's recorded reports since a time (epoch ms), from the track store (Plan 06b). */
   history?: (trackNumber: string, sinceMs: number) => Promise<Track[]>;
+  /** Decisions on courses of action (Plan 11), and the plans as last saved by the collab server. */
+  coas?: {
+    statuses(document: string): Promise<Map<string, CoaDecision>>;
+    history(document: string, coaId: string): Promise<CoaDecision[]>;
+    decide(d: Parameters<typeof import("@nizam/db").decideCoa>[1]): Promise<CoaDecision>;
+    saved(document: string): Promise<Coa[]>;
+  };
   /** Replay of the recorded picture (Plan 16), from the track store. */
   replay?: { pictureAt(atMs: number): Promise<Track[]>; span(): Promise<{ from: number; to: number } | null> };
   /** The hash-chained audit log (Plan 15), when switched on: every /api request is recorded. */
@@ -259,6 +272,83 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
     });
     return { ...room, access: roomAccess, layers };
   });
+
+  /** A room and this operator's access to it, for the COA routes (COAs live in the room's own document). */
+  const coaRoom = async (request: { operator?: Identity }, name: string) => {
+    if (!ROOM_NAME.test(name)) return null;
+    const room = roomFor(name);
+    const access = (await opts.authorizer.rooms(request.operator!, [room])).get(room.name)!;
+    return { room, access, document: mapDocumentName(room.name, null) };
+  };
+  const withoutContent = ({ content: _content, ...d }: CoaDecision) => d;
+
+  /** The latest decision on each course of action in a room (those never decided on are drafts). */
+  app.get<{ Params: { name: string } }>("/api/rooms/:name/coas", async (request, reply) => {
+    if (!opts.coas) return reply.code(404).send({ error: "courses of action are switched off" });
+    const r = await coaRoom(request, request.params.name);
+    if (!r) return reply.code(400).send({ error: "invalid room name" });
+    if (!r.access.read) return reply.code(403).send({ error: "you may not open this room" });
+    const statuses = await opts.coas.statuses(r.document);
+    return { decisions: Object.fromEntries([...statuses].map(([id, d]) => [id, withoutContent(d)])) };
+  });
+
+  /** Every decision on one course of action, with the content each was made on. */
+  app.get<{ Params: { name: string; id: string } }>("/api/rooms/:name/coas/:id/history", async (request, reply) => {
+    if (!opts.coas) return reply.code(404).send({ error: "courses of action are switched off" });
+    const r = await coaRoom(request, request.params.name);
+    if (!r) return reply.code(400).send({ error: "invalid room name" });
+    if (!r.access.read) return reply.code(403).send({ error: "you may not open this room" });
+    return { history: await opts.coas.history(r.document, request.params.id) };
+  });
+
+  /**
+   * Moves a course of action to a new status. Operators who may draw submit
+   * and withdraw; room admins approve, reject and reopen, but not a plan they
+   * submitted themselves. The decision covers the plan as the collab server
+   * last saved it, and only applies if `from` is still its status.
+   */
+  app.post<{ Params: { name: string; id: string }; Body: { from?: string; to?: string; note?: string } }>(
+    "/api/rooms/:name/coas/:id/decision",
+    async (request, reply) => {
+      if (!opts.coas) return reply.code(404).send({ error: "courses of action are switched off" });
+      const r = await coaRoom(request, request.params.name);
+      if (!r) return reply.code(400).send({ error: "invalid room name" });
+      const { from, to, note } = request.body ?? {};
+      const isStatus = (s: unknown): s is CoaStatus => (COA_STATUSES as readonly unknown[]).includes(s);
+      if (!isStatus(from) || !isStatus(to) || (note !== undefined && (typeof note !== "string" || note.length > 1_000))) {
+        return reply.code(400).send({ error: "invalid decision" });
+      }
+      const transition = transitionFor(from, to);
+      if (!transition) return reply.code(400).send({ error: `a plan can't go from ${from} to ${to}` });
+      if (!r.access[transition.needs]) {
+        return reply.code(403).send({ error: transition.needs === "admin" ? "only a supervisor of this room may decide on plans" : "you may not change plans in this room" });
+      }
+      const user = request.operator!;
+      if (transition.needs === "admin" && from === "under_review") {
+        const submitted = (await opts.coas.statuses(r.document)).get(request.params.id);
+        if (submitted?.actorId === user.sub) return reply.code(403).send({ error: "someone other than the person who submitted a plan must decide on it" });
+      }
+      const coa = (await opts.coas.saved(r.document)).find((c) => c.id === request.params.id);
+      if (!coa) return reply.code(409).send({ error: "the plan isn't saved yet; try again in a few seconds" });
+      try {
+        const decision = await opts.coas.decide({
+          document: r.document,
+          coaId: coa.id,
+          from,
+          to,
+          actor: user.username,
+          actorId: user.sub,
+          ...(note ? { note } : {}),
+          content: coaContent(coa),
+          digest: await coaDigest(coa),
+        });
+        return withoutContent(decision);
+      } catch (err) {
+        if (err instanceof CoaConflict) return reply.code(409).send({ error: err.message, current: err.current });
+        throw err;
+      }
+    },
+  );
 
   app.get("/api/tracks", async (request) => payload(await viewFor(request.operator!)));
 

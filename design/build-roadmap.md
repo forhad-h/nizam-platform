@@ -78,8 +78,8 @@ The API watches every poll of the air picture for three anomalies: a sharp cours
 
 ### Phase 4: Mission planning
 
-**⬜ 11. Courses of Action**
-Collaborative COA documents (Yjs) linked to map overlays; status workflow (draft, under review, approved) with strong-consistency approvals recorded outside the CRDT. Timeline view (Gantt + map scrub).
+**✅ 11. Courses of Action**
+Plans are written together in the room's own map document (Yjs): a title, a summary as shared text (two people typing in different places both keep their words), phases with planned start and end, and links to drawings on the map (clicking one flies there). A Courses of action panel lists them with their status and draws the phases as a timeline. Decisions are kept outside the CRDT in an append-only `coa_decisions` table: operators who may draw submit and withdraw; room supervisors approve, reject or reopen, but never a plan they submitted themselves. Each decision is a compare-and-set on the current status under a lock, so two supervisors deciding at once can't both win, and it records the plan as the collab server last saved it with its digest; a plan edited after a decision is flagged, and the record keeps the version decided on. A plan under review or approved is locked in the panel. Not done: scrubbing the map along the timeline (it needs map history, Plan 16), and server-side ownership checks on plan edits (any operator who may draw can edit a draft, as with a shared document).
 
 **⬜ 12. Analysis and briefing**
 Side-by-side COA scoring, Monte Carlo wargaming, LLM-generated situation reports from the current picture, decision briefing PDF export.

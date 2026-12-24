@@ -12,6 +12,14 @@ const mapSchema = z.object({
   classification: levelSchema,
 });
 
+const eventsSchema = z.object({
+  events: z.array(
+    z.object({ at: z.number(), kind: z.enum(["alert", "anomaly", "decision"]), severity: z.string(), text: z.string(), classification: levelSchema }),
+  ),
+});
+/** Something that happened during the recorded span: an alert, an anomaly or a decision on a plan. */
+export type TimelineEvent = z.infer<typeof eventsSchema>["events"][number];
+
 /** A drawing as it stood at the replayed moment, with its label and layer. */
 export type ReplayedAnnotation = Annotation & { classification: Level; layer: Level | null };
 
@@ -31,6 +39,8 @@ export interface Replay {
   /** The room's drawings at that moment (Plan 16), or null where the server keeps no map history. */
   annotations: ReplayedAnnotation[] | null;
   mapClassification: Level;
+  /** Alerts, anomalies and decisions over the recorded span, for the timeline (empty where the server keeps none). */
+  events: TimelineEvent[];
   error: string | null;
   start(): void;
   stop(): void;
@@ -61,6 +71,7 @@ export function useReplay(room: string, getAccessToken: () => Promise<string>): 
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(10);
   const [picture, setPicture] = useState<{ snapshot: TrackSnapshot; classification: Level } | null>(null);
+  const [events, setEvents] = useState<TimelineEvent[]>([]);
   const [map, setMap] = useState<{ annotations: ReplayedAnnotation[]; classification: Level } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -83,15 +94,19 @@ export function useReplay(room: string, getAccessToken: () => Promise<string>): 
         setAt(startOf(span));
         setPicture(null);
         setActive(true);
+        get(`/api/replay/events?room=${encodeURIComponent(room)}&from=${span.from}&to=${span.to}`)
+          .then((b) => setEvents(eventsSchema.parse(b).events))
+          .catch(() => setEvents([]));
       })
       .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
-  }, [get]);
+  }, [get, room]);
 
   const stop = useCallback(() => {
     setActive(false);
     setPlaying(false);
     setPicture(null);
     setMap(null);
+    setEvents([]);
   }, []);
 
   // The picture at the current moment; a request in flight is dropped when a newer one starts.
@@ -145,6 +160,7 @@ export function useReplay(room: string, getAccessToken: () => Promise<string>): 
     classification: picture?.classification ?? "UNCLASSIFIED",
     annotations: active ? (map?.annotations ?? null) : null,
     mapClassification: map?.classification ?? "UNCLASSIFIED",
+    events: active ? events : [],
     error,
     start,
     stop,

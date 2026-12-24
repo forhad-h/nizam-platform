@@ -96,3 +96,12 @@ export async function decideCoa(
     client.release();
   }
 }
+
+/** Every decision on any COA in a document between two times (epoch ms), oldest first, for the replay timeline. */
+export async function coaDecisionsBetween(pool: Pool, document: string, fromMs: number, toMs: number): Promise<CoaDecision[]> {
+  const { rows } = await pool.query<Row>(
+    `SELECT * FROM coa_decisions WHERE document = $1 AND at >= to_timestamp($2 / 1000.0) AND at <= to_timestamp($3 / 1000.0) ORDER BY seq`,
+    [document, fromMs, toMs],
+  );
+  return rows.map(toDecision);
+}

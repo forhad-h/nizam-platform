@@ -500,6 +500,51 @@ describe("api authorization", async () => {
     expect(high.classification).toBe("SECRET");
   });
 
+  it("puts on the replay timeline only the room's events this operator could have seen", async () => {
+    const tracks = (await new SyntheticSource(4, 1, () => 1_000).fetch(bbox)).tracks; // syn00003 is SECRET
+    const open = tracks.find((t) => t.id === "syn00000")!;
+    const secret = { ...tracks.find((t) => t.id === "syn00003")!, classification: "SECRET" as const };
+    const fence = (room: string) => ({ document: `map-${room}`, room, id: "f", label: "Box", classification: "UNCLASSIFIED" as const });
+    const alert = (room: string, track: Track): Alert => ({ id: `${room}-${track.id}`, time: 2_000, severity: "warning", geofence: fence(room), track, classification: "UNCLASSIFIED" });
+    const anomaly = (track: Track): Anomaly => ({ id: `n-${track.id}`, time: 3_000, kind: "went_dark", severity: "critical", detail: "stopped", track, source: "synthetic", classification: track.classification ?? "UNCLASSIFIED" });
+    const poller = new TrackPoller({ source: new SyntheticSource(1, 1, () => 1_000), bbox, intervalMs: 60_000 });
+    const app = await buildApi({
+      poller,
+      bbox,
+      verifier: issuer.verifier("nizam-api"),
+      authorizer: createStaticAuthorizer(),
+      replay: {
+        pictureAt: async () => [],
+        span: async () => null,
+        events: async () => [
+          { kind: "alert", at: 2_000, body: alert("default", open) },
+          { kind: "alert", at: 2_100, body: alert("harbor", open) },
+          { kind: "anomaly", at: 3_000, body: anomaly(open) },
+          { kind: "anomaly", at: 3_100, body: anomaly(secret) },
+        ],
+      },
+      coas: {
+        statuses: async () => new Map(),
+        history: async () => [],
+        saved: async () => [],
+        decide: async () => {
+          throw new Error("unused");
+        },
+        between: async () => [
+          { seq: 1, document: "map-default", coaId: "c", status: "approved", actor: "amira", actorId: "user-amira", at: 4_000, note: "", content: { title: "Screen" }, digest: "d" },
+        ],
+      },
+    });
+    cleanups.push(() => poller.stop(), () => app.close());
+    const res = await app.inject({ url: "/api/replay/events?room=default&from=0&to=9000", headers: await as({ clearance: "UNCLASSIFIED", roles: ["viewer"] }) });
+    const { events } = res.json() as { events: Array<{ at: number; kind: string; text: string }> };
+    expect(events.map((e) => `${e.at} ${e.kind} ${e.text}`)).toEqual([
+      "2000 alert SYN00000 entered Box",
+      "3000 anomaly SYN00000: went dark (stopped)",
+      '4000 decision amira approved "Screen"',
+    ]);
+  });
+
   it("lists the rooms an operator may open, with their rights", async () => {
     const { app } = await setup(
       createStaticAuthorizer({

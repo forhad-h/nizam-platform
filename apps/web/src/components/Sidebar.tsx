@@ -298,6 +298,22 @@ function ReplayControls({ replay }: { replay: Replay }) {
           {new Date(replay.at).toLocaleTimeString()}
         </span>
       </div>
+      {replay.events.length > 0 ? (
+        <div className="relative h-4" data-testid="replay-events" aria-label="Events on the timeline">
+          {replay.events.map((e, i) => (
+            <button
+              key={`${e.at}-${i}`}
+              type="button"
+              className={`absolute top-0 h-4 w-1.5 -translate-x-1/2 rounded-sm ${e.kind === "decision" ? "bg-sky-500" : e.severity === "critical" ? "bg-red-600" : "bg-amber-500"}`}
+              style={{ left: `${((e.at - span.from) / Math.max(1, span.to - span.from)) * 100}%` }}
+              title={`${new Date(e.at).toLocaleTimeString()} ${e.text}`}
+              aria-label={`${new Date(e.at).toLocaleTimeString()} ${e.text}`}
+              data-kind={e.kind}
+              onClick={() => replay.seek(e.at)}
+            />
+          ))}
+        </div>
+      ) : null}
       <input
         type="range"
         className="accent-primary w-full"
@@ -330,7 +346,7 @@ function ReplayControls({ replay }: { replay: Replay }) {
         </Button>
       </div>
       <p className="text-muted-foreground text-xs">
-        Recorded from {new Date(span.from).toLocaleTimeString()} to {new Date(span.to).toLocaleTimeString()}. Alerts and drawings stay live.
+        Recorded from {new Date(span.from).toLocaleTimeString()} to {new Date(span.to).toLocaleTimeString()}. Marks above the slider are alerts, anomalies (red if critical) and decisions on plans (blue); click one to go there.
       </p>
       {replay.error ? <p className="text-destructive text-xs">{replay.error}</p> : null}
     </div>

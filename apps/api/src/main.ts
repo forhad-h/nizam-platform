@@ -1,6 +1,6 @@
 import { AUDIENCES, createTokenVerifier, issuerFromEnv } from "@nizam/auth";
 import { cerbosUrlFromEnv, createCerbosAuthorizer } from "@nizam/authz";
-import { AuditLog, coaHistory, coaStatuses, createPool, decideCoa, documentStateAt, historySpan, loadDocumentState, listGeofences, migrate, pictureAt, readAudit, trackHistory, verifyAuditLog } from "@nizam/db";
+import { AuditLog, coaDecisionsBetween, coaHistory, coaStatuses, createPool, eventsBetween, recordEvent, decideCoa, documentStateAt, historySpan, loadDocumentState, listGeofences, migrate, pictureAt, readAudit, trackHistory, verifyAuditLog } from "@nizam/db";
 import { FeedPoller, TrackPoller } from "@nizam/feeds";
 import { listAnnotations, listCoas } from "@nizam/core";
 import * as Y from "yjs";
@@ -63,6 +63,12 @@ const stopAnomalies = poller.subscribe((snapshot) => {
 
 const verifier = createTokenVerifier({ issuer: issuerFromEnv(), audience: AUDIENCES.api });
 const authorizer = createCerbosAuthorizer({ url: cerbosUrlFromEnv() });
+// Alerts and anomalies are kept as raised, for the replay timeline (Plan 16).
+const keepEvent = (e: Parameters<typeof recordEvent>[1]) =>
+  recordEvent(pool, e).catch((err: unknown) => console.warn(`[api] could not keep a ${e.kind}: ${err instanceof Error ? err.message : String(err)}`));
+const stopKeepingAlerts = config.historyHours > 0 ? alerts.subscribe((a) => void keepEvent({ kind: "alert", at: a.time, body: a })) : () => {};
+const stopKeepingAnomalies = config.historyHours > 0 ? anomalies.subscribe((a) => void keepEvent({ kind: "anomaly", at: a.time, body: a })) : () => {};
+
 // The hash-chained audit log of every request (Plan 15), shared with the collab server.
 const auditLog = new AuditLog(pool, (msg) => console.error(`[api] audit: ${msg}`));
 
@@ -82,6 +88,7 @@ const app = await buildApi({
         replay: {
           pictureAt: (at: number) => pictureAt(pool, at, Math.max(180_000, 3 * config.pollIntervalMs)),
           span: () => historySpan(pool),
+          events: (from: number, to: number) => eventsBetween(pool, from, to),
           mapAt: async (document: string, at: number) => {
             const state = await documentStateAt(pool, document, at);
             const ydoc = new Y.Doc();
@@ -95,6 +102,7 @@ const app = await buildApi({
     statuses: (doc) => coaStatuses(pool, doc),
     history: (doc, id) => coaHistory(pool, doc, id),
     decide: (d) => decideCoa(pool, d),
+    between: (doc, from, to) => coaDecisionsBetween(pool, doc, from, to),
     saved: async (doc) => {
       const state = await loadDocumentState(pool, doc);
       const ydoc = new Y.Doc();
@@ -116,6 +124,8 @@ const shutdown = async () => {
   stopRecording();
   stopAlerts();
   stopAnomalies();
+  stopKeepingAlerts();
+  stopKeepingAnomalies();
   await app.close();
   await auditLog.flush();
   await pool.end();

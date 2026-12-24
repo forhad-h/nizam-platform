@@ -40,6 +40,7 @@ import { classificationLabel, roleLabel, type LayerInfo, type Me, type RoomInfo 
 import { drawableLevels, roomLevel } from "@/lib/layers";
 import { useAccess } from "@/lib/useAccess";
 import { useCollab } from "@/lib/useCollab";
+import { useReplay } from "@/lib/useReplay";
 import { useTracks } from "@/lib/useTracks";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "./AuthProvider";
@@ -293,7 +294,10 @@ function MapView({
 
   const level = roomLevel(roomInfo.classification);
   const collab = useCollab(room, level, access, layers, operator, auth);
-  const feed = useTracks(auth.getAccessToken);
+  const liveFeed = useTracks(auth.getAccessToken);
+  // In replay (Plan 16) the map shows the recorded picture at the chosen moment instead of the live one.
+  const replay = useReplay(auth.getAccessToken);
+  const feed = replay.active ? { ...liveFeed, snapshot: replay.snapshot, classification: replay.classification } : liveFeed;
 
   // The labels this operator may draw at here, and the one new annotations get.
   // It starts at the room's own level: marking too high is the safe mistake.
@@ -662,8 +666,19 @@ function MapView({
         showQuakes={showQuakes}
         onToggleQuakes={setShowQuakes}
         onToggleAircraft={setShowAircraft}
+        replay={replay}
       />
-      <div ref={containerRef} className="relative h-full" data-testid="map" />
+      <div className="relative h-full">
+        <div ref={containerRef} className="relative h-full" data-testid="map" />
+        {replay.active ? (
+          <div
+            className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-md bg-amber-500/90 px-3 py-1 text-sm font-semibold text-black shadow"
+            data-testid="replay-banner"
+          >
+            Replay · {new Date(replay.at).toLocaleString()}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -2,7 +2,7 @@ import type { Track } from "@nizam/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrate } from "./migrate";
 import { createPool, type Pool } from "./pool";
-import { pruneTrackHistory, recordTracks, trackHistory } from "./track-store";
+import { historySpan, pictureAt, pruneTrackHistory, recordTracks, trackHistory } from "./track-store";
 
 /** The track store against a real Postgres/PostGIS. Runs when DATABASE_URL is set. */
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -60,6 +60,27 @@ describe.skipIf(!DATABASE_URL)("track store (Postgres)", () => {
     expect(history.map((t) => t.lon)).toEqual([120, 120.1]);
     expect(history[1]!.fieldLabels).toEqual({ callsign: "CUI" });
     expect(await trackHistory(pool, `${source}:a1`, (now - 15) * 1000)).toHaveLength(1);
+  });
+
+  it("replays the picture as it stood at a past time", async () => {
+    const t0 = Math.floor(Date.now() / 1000) - 1_800;
+    await recordTracks(pool, [track("r1", t0, 120), track("r2", t0, 121)]);
+    await recordTracks(pool, [track("r1", t0 + 30, 120.2)]);
+    await recordTracks(pool, [track("r1", t0 + 400, 120.9)]);
+    const at = async (s: number) =>
+      (await pictureAt(pool, s * 1000))
+        .filter((t) => t.source === source && t.id.startsWith("r"))
+        .map((t) => `${t.id}@${t.lon}`)
+        .sort();
+    expect(await at(t0 - 1)).toEqual([]);
+    expect(await at(t0 + 10)).toEqual([`r1@120`, `r2@121`]);
+    expect(await at(t0 + 60)).toEqual([`r1@120.2`, `r2@121`]);
+    // r2 stopped reporting more than three minutes before, and r1 had gone quiet too.
+    expect(await at(t0 + 300)).toEqual([]);
+    expect(await at(t0 + 401)).toEqual([`r1@120.9`]);
+    const span = await historySpan(pool);
+    expect(span!.from).toBeLessThanOrEqual(t0 * 1000);
+    expect(span!.to).toBeGreaterThanOrEqual((t0 + 400) * 1000);
   });
 
   it("drops old reports and tracks", async () => {

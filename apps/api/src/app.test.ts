@@ -360,6 +360,35 @@ describe("api authorization", async () => {
     expect(recorded[3]).toMatchObject({ actor: "amira", action: "GET /api/audit", outcome: "allowed" });
   });
 
+  it("replays the recorded picture filtered and redacted like the live one", async () => {
+    const recorded = (await new SyntheticSource(4, 1, () => 1_000).fetch(bbox)).tracks; // syn00003 is SECRET
+    const asked: number[] = [];
+    const poller = new TrackPoller({ source: new SyntheticSource(4, 1, () => 1_000), bbox, intervalMs: 60_000 });
+    const app = await buildApi({
+      poller,
+      bbox,
+      verifier: issuer.verifier("nizam-api"),
+      authorizer: createStaticAuthorizer(),
+      replay: {
+        pictureAt: async (at) => {
+          asked.push(at);
+          return recorded;
+        },
+        span: async () => ({ from: 1_000, to: 9_000 }),
+      },
+    });
+    cleanups.push(() => poller.stop(), () => app.close());
+    const headers = await as({ clearance: "UNCLASSIFIED" });
+    expect((await app.inject({ url: "/api/replay", headers })).json()).toEqual({ span: { from: 1_000, to: 9_000 } });
+    expect((await app.inject({ url: "/api/replay/picture?at=nope", headers })).statusCode).toBe(400);
+    const body = (await app.inject({ url: "/api/replay/picture?at=5000", headers })).json() as TracksPayload & { at: number };
+    expect(asked).toEqual([5_000]);
+    expect(body.at).toBe(5_000);
+    expect(body.snapshot!.tracks.map((t) => t.id).sort()).toEqual(["syn00000", "syn00001", "syn00002"]);
+    expect(body.snapshot!.tracks.every((t) => t.callsign === null)).toBe(true);
+    expect(body.classification).toBe("UNCLASSIFIED");
+  });
+
   it("lists the rooms an operator may open, with their rights", async () => {
     const { app } = await setup(
       createStaticAuthorizer({

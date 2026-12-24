@@ -12,7 +12,7 @@ import {
   type RoomAccess,
   type Severity,
 } from "@nizam/core";
-import { ChevronDown, Eye, LogOut, MapPin, MousePointer2, Pencil, ScrollText, Shield, Spline, Square, Trash2 } from "lucide-react";
+import { ChevronDown, Eye, History, LogOut, MapPin, MousePointer2, Pause, Pencil, Play, ScrollText, Shield, Spline, Square, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,6 +29,7 @@ import { accessLabel, classificationLabel, panelsFor, regionLabel, roleLabel, ty
 import { canFinish, type Draft } from "@/lib/draft";
 import { relabelOptions, roomLevel } from "@/lib/layers";
 import type { Collab, LabelledAnnotation } from "@/lib/useCollab";
+import { SPEEDS, type Replay } from "@/lib/useReplay";
 import type { TrackFeed } from "@/lib/useTracks";
 import { cn } from "@/lib/utils";
 import { ClassificationBanner } from "./ClassificationBanner";
@@ -83,6 +84,8 @@ interface SidebarProps {
   onToggleAircraft: (show: boolean) => void;
   showQuakes: boolean;
   onToggleQuakes: (show: boolean) => void;
+  /** Replay of the recorded air picture (Plan 16). */
+  replay: Replay;
 }
 
 function Dot({ color }: { color: string }) {
@@ -269,6 +272,67 @@ function RoomSwitcher({ room, rooms }: { room: RoomInfo; rooms: RoomInfo[] }) {
   );
 }
 
+/** Scrub or play the recorded air picture; the map follows. */
+function ReplayControls({ replay }: { replay: Replay }) {
+  if (!replay.active) {
+    return (
+      <div className="mt-2">
+        <Button type="button" size="xs" variant="outline" onClick={replay.start} data-testid="replay-start">
+          <History />
+          Replay
+        </Button>
+        {replay.error ? <p className="text-destructive mt-1 text-xs">{replay.error}</p> : null}
+      </div>
+    );
+  }
+  const span = replay.span!;
+  return (
+    <div className="mt-2 space-y-1.5 rounded-md border border-amber-500/60 p-2" data-testid="replay">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="font-medium">Replay</span>
+        <span className="tabular-nums" data-testid="replay-time">
+          {new Date(replay.at).toLocaleTimeString()}
+        </span>
+      </div>
+      <input
+        type="range"
+        className="accent-primary w-full"
+        min={span.from}
+        max={span.to}
+        step={1_000}
+        value={replay.at}
+        onChange={(e) => replay.seek(Number(e.target.value))}
+        aria-label="Replay time"
+      />
+      <div className="flex items-center gap-1.5">
+        <Button type="button" size="xs" variant="secondary" onClick={() => replay.setPlaying(!replay.playing)}>
+          {replay.playing ? <Pause /> : <Play />}
+          {replay.playing ? "Pause" : "Play"}
+        </Button>
+        <select
+          className="border-input bg-background h-7 rounded-md border px-1.5 text-xs"
+          value={replay.speed}
+          onChange={(e) => replay.setSpeed(Number(e.target.value) as (typeof SPEEDS)[number])}
+          aria-label="Replay speed"
+        >
+          {SPEEDS.map((s) => (
+            <option key={s} value={s}>
+              {s}×
+            </option>
+          ))}
+        </select>
+        <Button type="button" size="xs" variant="outline" className="ml-auto" onClick={replay.stop} data-testid="replay-stop">
+          Back to live
+        </Button>
+      </div>
+      <p className="text-muted-foreground text-xs">
+        Recorded from {new Date(span.from).toLocaleTimeString()} to {new Date(span.to).toLocaleTimeString()}. Alerts and drawings stay live.
+      </p>
+      {replay.error ? <p className="text-destructive text-xs">{replay.error}</p> : null}
+    </div>
+  );
+}
+
 /**
  * The operator's side panel, composed per role: what they can't do isn't
  * offered (no drawing tools for viewers, supervision only for supervisors, the
@@ -414,6 +478,7 @@ export function Sidebar(props: SidebarProps) {
           )}
         </p>
         <p className="text-muted-foreground text-xs">Basemap: {props.basemap === "online" ? "OpenFreeMap" : "offline (bundled)"}</p>
+        <ReplayControls replay={props.replay} />
       </Section>
     ),
     alerts: () => (

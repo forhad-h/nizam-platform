@@ -1,6 +1,6 @@
 import { AUDIENCES, createTokenVerifier, issuerFromEnv } from "@nizam/auth";
 import { cerbosUrlFromEnv, createCerbosAuthorizer } from "@nizam/authz";
-import { AuditLog, createPool, listGeofences, migrate, readAudit, trackHistory, verifyAuditLog } from "@nizam/db";
+import { AuditLog, createPool, historySpan, listGeofences, migrate, pictureAt, readAudit, trackHistory, verifyAuditLog } from "@nizam/db";
 import { FeedPoller, TrackPoller } from "@nizam/feeds";
 import { buildApi } from "./app";
 import { loadConfig } from "./config";
@@ -74,7 +74,12 @@ const app = await buildApi({
   ...(quakes ? { quakes } : {}),
   alerts,
   anomalies,
-  ...(config.historyHours > 0 ? { history: (n: string, since: number) => trackHistory(pool, n, since) } : {}),
+  ...(config.historyHours > 0
+    ? {
+        history: (n: string, since: number) => trackHistory(pool, n, since),
+        replay: { pictureAt: (at: number) => pictureAt(pool, at, Math.max(180_000, 3 * config.pollIntervalMs)), span: () => historySpan(pool) },
+      }
+    : {}),
   audit: { record: (e) => auditLog.record(e), recent: (o) => readAudit(pool, o), verify: () => verifyAuditLog(pool) },
 });
 poller.start();

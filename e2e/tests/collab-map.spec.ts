@@ -321,3 +321,20 @@ test("the audit log records who opened which map, and only supervisors may read 
   await viewer.goto("/audit");
   await expect(viewer.getByText("Only supervisors with a recognised clearance may read the audit log.")).toBeVisible();
 });
+
+test("replay shows the recorded air picture, then goes back to live", async ({ browser }) => {
+  const page = await (await browser.newContext()).newPage();
+  await signIn(page, roomUrl(), "amira");
+  await expect(page.getByTestId("aircraft-count")).not.toHaveText("0");
+  await page.getByTestId("replay-start").click();
+  await expect(page.getByTestId("replay-banner")).toContainText("Replay");
+  // The picture ten minutes back (or from the start of the record) has aircraft too.
+  await expect(page.getByTestId("aircraft-count")).not.toHaveText("0");
+  const before = await page.getByTestId("replay-time").textContent();
+  await page.getByRole("button", { name: "Play" }).click();
+  await expect(page.getByTestId("replay-time")).not.toHaveText(before ?? "", { timeout: 10_000 });
+  await page.getByRole("button", { name: "Pause" }).click();
+  await page.getByTestId("replay-stop").click();
+  await expect(page.getByTestId("replay-banner")).toHaveCount(0);
+  await expect(page.getByTestId("aircraft-count")).not.toHaveText("0");
+});

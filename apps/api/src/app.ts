@@ -86,6 +86,8 @@ export interface BuildApiOptions {
   alerts?: AlertSource;
   /** A track's recorded reports since a time (epoch ms), from the track store (Plan 06b). */
   history?: (trackNumber: string, sinceMs: number) => Promise<Track[]>;
+  /** Replay of the recorded picture (Plan 16), from the track store. */
+  replay?: { pictureAt(atMs: number): Promise<Track[]>; span(): Promise<{ from: number; to: number } | null> };
   /** The hash-chained audit log (Plan 15), when switched on: every /api request is recorded. */
   audit?: {
     record(entry: AuditEntry): void;
@@ -276,6 +278,32 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
   app.get("/api/quakes", async (request, reply) => {
     if (!opts.quakes) return reply.code(404).send({ error: "earthquakes are switched off" });
     return quakesPayload(await viewFor(request.operator!));
+  });
+
+  /** How far back the recorded picture goes, for the replay slider. */
+  app.get("/api/replay", async (_request, reply) => {
+    if (!opts.replay) return reply.code(404).send({ error: "replay is switched off" });
+    return { span: await opts.replay.span() };
+  });
+
+  /**
+   * The picture as it stood at `at` (epoch ms): each track's latest report
+   * then, filtered and redacted for this operator exactly as the live picture.
+   */
+  app.get<{ Querystring: { at?: string } }>("/api/replay/picture", async (request, reply) => {
+    if (!opts.replay) return reply.code(404).send({ error: "replay is switched off" });
+    const at = Number(request.query.at);
+    if (!Number.isFinite(at) || at <= 0 || at > Date.now() + 60_000) return reply.code(400).send({ error: "invalid time" });
+    const view = await viewFor(request.operator!);
+    const tracks = view.tracks(await opts.replay.pictureAt(at));
+    const body: TracksPayload & { at: number } = {
+      at,
+      snapshot: { source: opts.poller.status.source, fetchedAt: at, tracks },
+      status: opts.poller.status,
+      scope: view.scope,
+      classification: aggregateOf(tracks),
+    };
+    return body;
   });
 
   /**

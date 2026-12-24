@@ -307,4 +307,17 @@ test("the audit log records who opened which map, and only supervisors may read 
     })
     .toEqual(["amira", "dana"]);
   expect(await (await get(supervisor, "/api/audit/verify")).json()).toMatchObject({ ok: true });
+
+  // On screen: Amira gets the audit log from the sidebar and checks the chain; Dana gets neither.
+  await expect(viewer.getByTestId("audit-link")).toHaveCount(0);
+  await supervisor.getByTestId("audit-link").click();
+  await expect(supervisor.getByRole("heading", { name: "Audit log" })).toBeVisible();
+  await expect(supervisor.getByTestId("audit-entries").locator('[data-action="map.open"]').first()).toContainText("opened map");
+  await supervisor.getByLabel("Operator").fill("dana");
+  await supervisor.getByRole("button", { name: "Filter" }).click();
+  await expect(supervisor.getByTestId("audit-entries").locator("tr").first()).toContainText("dana");
+  await supervisor.getByRole("button", { name: "Check chain" }).click();
+  await expect(supervisor.getByTestId("audit-check")).toContainText("Chain intact");
+  await viewer.goto("/audit");
+  await expect(viewer.getByText("Only supervisors with a recognised clearance may read the audit log.")).toBeVisible();
 });

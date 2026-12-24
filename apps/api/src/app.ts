@@ -31,7 +31,7 @@ import {
   type Track,
   type TrackSnapshot,
 } from "@nizam/core";
-import { CoaConflict, type AuditCheck, type AuditEntry, type AuditRow, type CoaDecision } from "@nizam/db";
+import { CoaConflict, type AuditCheck, type AuditEntry, type AuditRow, type CoaDecision, type PictureEvent } from "@nizam/db";
 import type { FeedPoller, TrackPoller } from "@nizam/feeds";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { AlertSource, RawAlert } from "./geofences";
@@ -100,6 +100,8 @@ export interface BuildApiOptions {
     history(document: string, coaId: string): Promise<CoaDecision[]>;
     decide(d: Parameters<typeof import("@nizam/db").decideCoa>[1]): Promise<CoaDecision>;
     saved(document: string): Promise<Coa[]>;
+    /** Every decision in a document between two times, for the replay timeline. */
+    between?(document: string, fromMs: number, toMs: number): Promise<CoaDecision[]>;
   };
   /** Replay of the recorded picture (Plan 16), from the track store. */
   replay?: {
@@ -107,6 +109,8 @@ export interface BuildApiOptions {
     span(): Promise<{ from: number; to: number } | null>;
     /** A map document's annotations as last saved at or before a time, from its snapshots. */
     mapAt?(document: string, atMs: number): Promise<Annotation[]>;
+    /** Geofence alerts and anomalies raised between two times, as kept. */
+    events?(fromMs: number, toMs: number): Promise<PictureEvent[]>;
   };
   /** The hash-chained audit log (Plan 15), when switched on: every /api request is recorded. */
   audit?: {
@@ -431,6 +435,45 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
       )
     ).flat();
     return { at, annotations, classification: highest(room.classification, ...annotations.map((a) => a.classification)) };
+  });
+
+  /**
+   * What happened in a room between two times, for the replay timeline:
+   * geofence alerts on the room's maps and anomalies on the picture, each only
+   * if this operator could have seen it live (and redacted the same way), and
+   * the decisions on the room's courses of action.
+   */
+  app.get<{ Querystring: { room?: string; from?: string; to?: string } }>("/api/replay/events", async (request, reply) => {
+    if (!opts.replay?.events) return reply.code(404).send({ error: "the replay timeline is switched off" });
+    const name = request.query.room ?? "";
+    const from = Number(request.query.from);
+    const to = Number(request.query.to);
+    if (!ROOM_NAME.test(name) || !Number.isFinite(from) || !Number.isFinite(to) || to < from) return reply.code(400).send({ error: "invalid room or times" });
+    const room = roomFor(name);
+    const user = request.operator!;
+    if (!(await opts.authorizer.rooms(user, [room])).get(room.name)?.read) return reply.code(403).send({ error: "you may not open this room" });
+    const view = await viewFor(user);
+    const alertOk = alertFilter(user, view);
+    const anomalyOk = anomalyFor(view);
+    const inRoom = (document: string) => parseMapDocument(document).room === room.name;
+    type TimelineEvent = { at: number; kind: "alert" | "anomaly" | "decision"; severity: string; text: string; classification: Level };
+    const events: TimelineEvent[] = [];
+    for (const e of await opts.replay.events(from, to)) {
+      if (e.kind === "alert") {
+        if (!inRoom(e.body.geofence.document)) continue;
+        const a = await alertOk(e.body);
+        if (a) events.push({ at: e.at, kind: "alert", severity: a.severity, text: `${a.track.callsign ?? a.track.id.toUpperCase()} entered ${a.geofence.label || "an unnamed geofence"}`, classification: a.classification });
+      } else {
+        const a = anomalyOk(e.body);
+        if (a) events.push({ at: e.at, kind: "anomaly", severity: a.severity, text: `${a.track ? (a.track.callsign ?? a.track.id.toUpperCase()) : `Feed ${a.source}`}: ${a.kind.replace("_", " ")} (${a.detail})`, classification: a.classification });
+      }
+    }
+    for (const d of (await opts.coas?.between?.(mapDocumentName(room.name, null), from, to)) ?? []) {
+      const title = typeof d.content.title === "string" && d.content.title ? d.content.title : "Untitled plan";
+      events.push({ at: d.at, kind: "decision", severity: "info", text: `${d.actor} ${d.status === "under_review" ? "submitted" : d.status === "draft" ? "reopened" : d.status} "${title}"`, classification: room.classification });
+    }
+    events.sort((a, b) => a.at - b.at);
+    return { events };
   });
 
   /**

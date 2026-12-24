@@ -396,6 +396,12 @@ test("replay shows the recorded air picture, then goes back to live", async ({ b
   await page.getByRole("button", { name: "Play" }).click();
   await expect(page.getByTestId("replay-time")).not.toHaveText(before ?? "", { timeout: 10_000 });
   await page.getByRole("button", { name: "Pause" }).click();
+  // The anomalies raised earlier in the run are marked on the timeline; clicking one goes there.
+  const mark = page.getByTestId("replay-events").locator('[data-kind="anomaly"]').first();
+  await expect(mark).toBeVisible();
+  const paused = await page.getByTestId("replay-time").textContent();
+  await mark.click();
+  await expect(page.getByTestId("replay-time")).not.toHaveText(paused ?? "");
   await page.getByTestId("replay-stop").click();
   await expect(page.getByTestId("replay-banner")).toHaveCount(0);
   await expect(page.getByTestId("aircraft-count")).not.toHaveText("0");

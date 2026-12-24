@@ -1,5 +1,5 @@
 import { labelTrack } from "@nizam/core";
-import { pruneDocumentSnapshots, pruneTrackHistory, recordTracks, type Pool } from "@nizam/db";
+import { pruneDocumentSnapshots, pruneEvents, pruneTrackHistory, recordTracks, type Pool } from "@nizam/db";
 import type { TrackPoller } from "@nizam/feeds";
 
 /**
@@ -16,9 +16,13 @@ export function startRecording(poller: TrackPoller, pool: Pool, hours: number, l
       log(`could not record tracks: ${err instanceof Error ? err.message : String(err)}`),
     );
   });
-  // Map snapshots (Plan 16) are kept as long as the track history they replay with.
+  // Map snapshots and raised alerts (Plan 16) are kept as long as the track history they replay with.
   const prune = () =>
-    Promise.all([pruneTrackHistory(pool, Date.now() - hours * 3_600_000), pruneDocumentSnapshots(pool, Date.now() - hours * 3_600_000)]).catch(
+    Promise.all([
+      pruneTrackHistory(pool, Date.now() - hours * 3_600_000),
+      pruneDocumentSnapshots(pool, Date.now() - hours * 3_600_000),
+      pruneEvents(pool, Date.now() - hours * 3_600_000),
+    ]).catch(
       (err: unknown) => log(`could not prune history: ${err instanceof Error ? err.message : String(err)}`),
     );
   void prune();

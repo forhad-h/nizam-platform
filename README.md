@@ -31,7 +31,7 @@ This is the modern evolution of military C2 systems (DCGS, AEGIS, NCDS) — and 
 
 The first vertical slice is built: a **shared operational map** where several operators see each other's cursors and draw points, lines and areas together in real time (Yjs + Hocuspocus, persisted to Postgres/PostGIS), with a **live aircraft layer** from OpenSky polled server-side. Operators **sign in with Keycloak** (OIDC); the collaboration server and the API accept only signed access tokens, and presence shows each operator's real name. **Cerbos** decides what each operator may see and do from their role, clearance, regions and need-to-know: which rooms they can open, whether they can draw or supervise there, and which aircraft they see. The numbered build plan is in [design/build-roadmap.md](design/build-roadmap.md).
 
-Nizam currently reads public feeds directly, behind a small `TrackSource` adapter, so it runs on its own; the [al-Idrisi](https://github.com/forhad-h/idrisi-platform) pipeline replaces those adapters once it's running. Code the five platforms share (the OpenSky client, bounding boxes, map formatting, classification codes) comes from [bayt-al-hikma](https://github.com/forhad-h/bayt-al-hikma), installed from its release tarball.
+Nizam currently reads public feeds directly, behind a small `TrackSource` adapter, so it runs on its own; the [al-Idrisi](https://github.com/forhad-h/idrisi-platform) pipeline replaces those adapters once it's running. Code the five platforms share (the OpenSky client, bounding boxes, map formatting, classification codes, the sign-in token check, the audit chain) comes from [bayt-al-hikma](https://github.com/forhad-h/bayt-al-hikma), installed from its release tarball.
 
 ### Running locally
 

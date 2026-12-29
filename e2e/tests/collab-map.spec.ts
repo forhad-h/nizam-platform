@@ -397,7 +397,8 @@ test("replay shows the recorded air picture, then goes back to live", async ({ b
   await expect(page.getByTestId("replay-time")).not.toHaveText(before ?? "", { timeout: 10_000 });
   await page.getByRole("button", { name: "Pause" }).click();
   // The anomalies raised earlier in the run are marked on the timeline; clicking one goes there.
-  const mark = page.getByTestId("replay-events").locator('[data-kind="anomaly"]').first();
+  // The latest one, well after where replay started.
+  const mark = page.getByTestId("replay-events").locator('[data-kind="anomaly"]').last();
   await expect(mark).toBeVisible();
   const paused = await page.getByTestId("replay-time").textContent();
   // The live anomaly list above keeps growing and shifting the panel, so the mark is clicked where it is rather than waited on to sit still.

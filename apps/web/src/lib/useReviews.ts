@@ -1,6 +1,6 @@
 "use client";
 
-import { levelSchema, listReviews, REVIEW_NOTES_KEY, REVIEWS_KEY, type Review } from "@nizam/core";
+import { levelSchema, listReviews, REVIEW_NOTES_KEY, REVIEWS_KEY, type Level, type Review } from "@nizam/core";
 import { useCallback, useEffect, useState } from "react";
 import type * as Y from "yjs";
 import { z } from "zod";
@@ -13,8 +13,8 @@ const eventsSchema = z.object({
 
 export interface Reviews {
   reviews: Review[];
-  /** What the record holds for the room in a period, as this operator may see it. */
-  record(from: number, to: number): Promise<TimelineEvent[]>;
+  /** What the record holds for the room in a period, as this operator may see it, no higher than `level`. */
+  record(from: number, to: number, level?: Level): Promise<TimelineEvent[]>;
 }
 
 /** The room's after-action reviews (Plan 16), live from the map document, and the record to fill them from. */
@@ -31,8 +31,9 @@ export function useReviews(room: string, doc: Y.Doc, getAccessToken: () => Promi
   }, [doc]);
 
   const record = useCallback(
-    async (from: number, to: number) => {
-      const res = await fetch(`${apiUrl()}/api/replay/events?room=${encodeURIComponent(room)}&from=${Math.round(from)}&to=${Math.round(to)}`, {
+    async (from: number, to: number, level?: Level) => {
+      const q = new URLSearchParams({ room, from: String(Math.round(from)), to: String(Math.round(to)), ...(level ? { level } : {}) });
+      const res = await fetch(`${apiUrl()}/api/replay/events?${q}`, {
         headers: { authorization: `Bearer ${await getAccessToken()}` },
         cache: "no-store",
       });

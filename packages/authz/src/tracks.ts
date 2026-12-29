@@ -1,4 +1,4 @@
-import { compartmentOf, highest, labelTrack, LEVELS, OUTSIDE_REGION, PICTURE_COMPARTMENTS, redactTrack, REGIONS, regionOf, sourceLevel, type Level, type Quake, type Track } from "@nizam/core";
+import { compartmentOf, dominates, highest, isLevel, labelTrack, LEVELS, OUTSIDE_REGION, PICTURE_COMPARTMENTS, redactTrack, REGIONS, regionOf, sourceLevel, type Level, type Quake, type Track } from "@nizam/core";
 import { sliceKey, type TrackSlice } from "./authorizer";
 
 /** Every slice of the picture: each known region (and "outside") for each compartment and the open part. */
@@ -25,6 +25,22 @@ export class TrackView {
   /** Whether they may read things labelled `level` in this slice. */
   mayRead(slice: TrackSlice, level: Level): boolean {
     return this.allowed.has(sliceKey({ region: slice.region, compartment: slice.compartment, classification: level }));
+  }
+
+  /**
+   * The same view no higher than `cap`: what someone cleared only to `cap`
+   * would see of it. For text written where readers may be cleared no
+   * higher, such as notes in a room's own document.
+   */
+  capped(cap: Level): TrackView {
+    return new TrackView(
+      new Set(
+        [...this.allowed].filter((key) => {
+          const level = key.split(":")[2];
+          return level === undefined || (isLevel(level) && dominates(cap, level));
+        }),
+      ),
+    );
   }
 
   /** The slices ("region:compartment") where they may see anything at all. */

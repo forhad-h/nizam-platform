@@ -94,3 +94,14 @@ describe("TrackView", () => {
     expect(aggregateOf([])).toBe("UNCLASSIFIED");
   });
 });
+
+describe("capped track view", () => {
+  it("shows what someone cleared no higher than the cap would see", () => {
+    const full = new TrackView(new Set(["outside:air", "outside:air:UNCLASSIFIED", "outside:air:CUI", "outside:air:SECRET"]));
+    const capped = full.capped("UNCLASSIFIED");
+    expect(capped.mayRead({ region: "outside", compartment: "air" }, "UNCLASSIFIED")).toBe(true);
+    expect(capped.mayRead({ region: "outside", compartment: "air" }, "CUI")).toBe(false);
+    expect(full.capped("CUI").mayRead({ region: "outside", compartment: "air" }, "SECRET")).toBe(false);
+    expect(capped.scope).toEqual(full.scope);
+  });
+});

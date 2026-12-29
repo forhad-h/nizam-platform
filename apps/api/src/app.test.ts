@@ -543,6 +543,15 @@ describe("api authorization", async () => {
       "3000 anomaly SYN00000: went dark (stopped)",
       '4000 decision amira approved "Screen"',
     ]);
+    // Asked for a SECRET operator but capped at the room's level: the SECRET anomaly stays out, callsigns are withheld.
+    const capped = (
+      (await app.inject({ url: "/api/replay/events?room=default&from=0&to=9000&level=UNCLASSIFIED", headers: await as({ clearance: "SECRET" }) })).json() as {
+        events: Array<{ kind: string; text: string; classification: string }>;
+      }
+    ).events;
+    expect(capped.filter((e) => e.kind === "anomaly").map((e) => e.text)).toEqual(["SYN00000: went dark (stopped)"]);
+    expect(capped.every((e) => e.classification === "UNCLASSIFIED")).toBe(true);
+    expect((await app.inject({ url: "/api/replay/events?room=default&from=0&to=9000&level=COSMIC", headers: await as() })).statusCode).toBe(400);
   });
 
   it("lists the rooms an operator may open, with their rights", async () => {

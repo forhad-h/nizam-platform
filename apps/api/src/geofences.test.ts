@@ -56,4 +56,13 @@ describe("GeofenceWatcher", () => {
     for (let i = 0; i < 5; i++) w.evaluate([track(`x${i}`, 120.5, 24.5)]);
     expect(w.recent()).toHaveLength(3);
   });
+
+  it("watches a geofence drawn across the date line (stored in -180..180)", () => {
+    const w = new GeofenceWatcher();
+    w.setGeofences([
+      { ...fence("dateline", 0, 0, 0, 0), polygon: { type: "Polygon", coordinates: [[[179, 50], [-179, 50], [-179, 52], [179, 52], [179, 50]]] } },
+    ]);
+    const raised = w.evaluate([track("east", 179.5, 51), track("west", -179.5, 51), track("greenwich", 0, 51)], 1000);
+    expect(raised.map((a) => a.track.id).sort()).toEqual(["east", "west"]);
+  });
 });

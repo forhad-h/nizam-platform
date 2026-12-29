@@ -186,6 +186,27 @@ export function annotationGeometry(a: Annotation): AnnotationGeometry {
   }
 }
 
+/**
+ * A path as the map should draw it: each vertex shifted by whole turns so it
+ * lies within 180° of the one before, so a shape across the date line is
+ * drawn the short way round (longitudes may then pass ±180, which MapLibre
+ * draws on the next copy of the world). Stored shapes keep -180..180; the
+ * shared geofence index reads an edge of more than 180° the same way.
+ */
+export function displayPath(coordinates: readonly LngLat[]): LngLat[] {
+  const out: LngLat[] = [];
+  for (const [lon, lat] of coordinates) {
+    const prev = out[out.length - 1];
+    let l = lon;
+    if (prev) {
+      while (l - prev[0] > 180) l -= 360;
+      while (l - prev[0] < -180) l += 360;
+    }
+    out.push([l, lat]);
+  }
+  return out;
+}
+
 export interface AnnotationFeature {
   type: "Feature";
   id: string;
@@ -202,7 +223,7 @@ export function annotationsToFeatureCollection(annotations: Annotation[]): {
     features: annotations.map((a) => ({
       type: "Feature",
       id: a.id,
-      geometry: annotationGeometry(a),
+      geometry: annotationGeometry({ ...a, coordinates: displayPath(a.coordinates) }),
       properties: {
         id: a.id,
         kind: a.kind,

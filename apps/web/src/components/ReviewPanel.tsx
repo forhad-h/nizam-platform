@@ -169,7 +169,7 @@ function ReviewEditor(props: ReviewPanelProps & { review: Review; setMessage: (m
           </Button>
         ) : null}
       </div>
-      <p className="text-muted-foreground text-xs">The notes are marked like the room and seen by everyone in it; the record you add is written as someone cleared to the room's level would see it, and leaves out anything labelled higher.</p>
+      <p className="text-muted-foreground text-xs">The notes are marked like the room and seen by everyone in it; the record you add is written as someone cleared to the room&apos;s level would see it, and leaves out anything labelled higher.</p>
     </div>
   );
 }

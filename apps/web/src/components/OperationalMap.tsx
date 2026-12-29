@@ -41,6 +41,7 @@ import { drawableLevels, roomLevel } from "@/lib/layers";
 import { useAccess } from "@/lib/useAccess";
 import { useCollab } from "@/lib/useCollab";
 import { useCoas } from "@/lib/useCoas";
+import { useReviews } from "@/lib/useReviews";
 import { useReplay } from "@/lib/useReplay";
 import { useTracks } from "@/lib/useTracks";
 import { Button } from "@/components/ui/button";
@@ -299,6 +300,7 @@ function MapView({
   // In replay (Plan 16) the map shows the recorded picture at the chosen moment instead of the live one.
   const replay = useReplay(room, auth.getAccessToken);
   const coas = useCoas(room, collab.doc, auth.getAccessToken);
+  const reviews = useReviews(room, collab.doc, auth.getAccessToken);
   const feed = replay.active ? { ...liveFeed, snapshot: replay.snapshot, classification: replay.classification } : liveFeed;
 
   // The labels this operator may draw at here, and the one new annotations get.
@@ -672,6 +674,7 @@ function MapView({
         onToggleAircraft={setShowAircraft}
         replay={replay}
         coas={coas}
+        reviews={reviews}
       />
       <div className="relative h-full">
         <div ref={containerRef} className="relative h-full" data-testid="map" />

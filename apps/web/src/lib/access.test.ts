@@ -7,11 +7,11 @@ const supervisor = { read: true, draw: true, admin: true };
 
 describe("role-based composition", () => {
   it("shows each operator only the panels their access calls for", () => {
-    expect(panelsFor({ access: viewer, scope: ["strait-north:air"] })).toEqual(["operators", "alerts", "annotations", "coas", "air"]);
-    expect(panelsFor({ access: operator, scope: [] })).toEqual(["operators", "draw", "annotations", "coas"]);
-    expect(panelsFor({ access: supervisor, scope: ["outside:air"] })).toEqual(["operators", "alerts", "draw", "annotations", "coas", "supervision", "air"]);
+    expect(panelsFor({ access: viewer, scope: ["strait-north:air"] })).toEqual(["operators", "alerts", "annotations", "coas", "reviews", "air"]);
+    expect(panelsFor({ access: operator, scope: [] })).toEqual(["operators", "draw", "annotations", "coas", "reviews"]);
+    expect(panelsFor({ access: supervisor, scope: ["outside:air"] })).toEqual(["operators", "alerts", "draw", "annotations", "coas", "reviews", "supervision", "air"]);
     // Earthquakes are open information: a hazards panel wherever the operator covers a region.
-    expect(panelsFor({ access: viewer, scope: ["strait-north:public"] })).toEqual(["operators", "alerts", "annotations", "coas", "hazards"]);
+    expect(panelsFor({ access: viewer, scope: ["strait-north:public"] })).toEqual(["operators", "alerts", "annotations", "coas", "reviews", "hazards"]);
     // Maritime alone doesn't make an air picture.
     expect(panelsFor({ access: operator, scope: ["strait-south:maritime"] })).not.toContain("air");
   });

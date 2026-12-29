@@ -9,3 +9,4 @@ export * from "./quakes";
 export * from "./alerts";
 export * from "./anomalies";
 export * from "./coas";
+export * from "./reviews";

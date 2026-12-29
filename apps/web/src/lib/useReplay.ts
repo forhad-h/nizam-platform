@@ -42,7 +42,8 @@ export interface Replay {
   /** Alerts, anomalies and decisions over the recorded span, for the timeline (empty where the server keeps none). */
   events: TimelineEvent[];
   error: string | null;
-  start(): void;
+  /** Starts replay, at `at` if given (kept within the record), else near its end. */
+  start(at?: number): void;
   stop(): void;
   seek(at: number): void;
   setPlaying(playing: boolean): void;
@@ -84,14 +85,14 @@ export function useReplay(room: string, getAccessToken: () => Promise<string>): 
     [getAccessToken],
   );
 
-  const start = useCallback(() => {
+  const start = useCallback((startAt?: number) => {
     setError(null);
     get("/api/replay")
       .then((body) => {
         const { span } = spanSchema.parse(body);
         if (!span) throw new Error("Nothing has been recorded yet.");
         setSpan(span);
-        setAt(startOf(span));
+        setAt(startAt === undefined ? startOf(span) : Math.min(span.to, Math.max(span.from, startAt)));
         setPicture(null);
         setActive(true);
         get(`/api/replay/events?room=${encodeURIComponent(room)}&from=${span.from}&to=${span.to}`)

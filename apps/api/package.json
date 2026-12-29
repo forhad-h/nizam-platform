@@ -5,6 +5,7 @@
   "type": "module",
   "description": "HTTP API: health and the live track feed (REST snapshot + Server-Sent Events).",
   "scripts": {
+    "bundle:keygen": "tsx src/bundle-keygen.ts",
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
     "typecheck": "tsc -p tsconfig.json"

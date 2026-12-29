@@ -3,6 +3,7 @@ import type { Authorizer } from "@nizam/authz";
 import { createStaticAuthorizer, createUnavailableAuthorizer } from "@nizam/authz/testing";
 import { addCoa, coaDigest, dominates, isLevel, listCoas, regionOf, type Alert, type Annotation, type Anomaly, type Track } from "@nizam/core";
 import { CoaConflict, type AuditEntry, type AuditRow, type CoaDecision } from "@nizam/db";
+import { generateSigningKeyPair } from "bayt-al-hikma/signing";
 import * as Y from "yjs";
 import { FeedPoller, SyntheticQuakeSource, SyntheticSource, TrackPoller } from "@nizam/feeds";
 import { afterEach, describe, expect, it } from "vitest";
@@ -461,6 +462,57 @@ describe("api authorization", async () => {
     const post = (to: string, from: string) => app.inject({ method: "POST", url: `/api/rooms/default/coas/${coa.id}/decision`, headers: amira, payload: { from, to } });
     expect((await post("under_review", "draft")).statusCode).toBe(200);
     expect((await post("approved", "under_review")).statusCode).toBe(403);
+  });
+
+  it("exports a signed bundle of a room for supervisors, and checks bundles carried in", async () => {
+    const keys = await generateSigningKeyPair();
+    const stateOf = (label: string) => {
+      const d = new Y.Doc();
+      d.getMap("annotations").set(label, { label });
+      return Y.encodeStateAsUpdate(d);
+    };
+    const poller = new TrackPoller({ source: new SyntheticSource(1, 1, () => 1_000), bbox, intervalMs: 60_000 });
+    const app = await buildApi({
+      poller,
+      bbox,
+      verifier: issuer.verifier("nizam-api"),
+      authorizer: createStaticAuthorizer({
+        room: (user, room) => {
+          const read = isLevel(user.clearance) && dominates(user.clearance, room.classification);
+          return { read, draw: read, admin: read && user.roles.includes("supervisor") };
+        },
+      }),
+      bundles: {
+        origin: "north",
+        ...keys,
+        trusted: new Map([["north", keys.publicKey]]),
+        load: async (doc) => (doc === "map-default" ? stateOf("open") : doc === "map-default.secret" ? stateOf("hidden") : null),
+      },
+    });
+    cleanups.push(() => poller.stop(), () => app.close());
+    const supervisor = (clearance: string) => as({ clearance, roles: ["operator", "supervisor"] });
+
+    expect((await app.inject({ url: "/api/rooms/default/bundle", headers: await as() })).statusCode).toBe(403);
+    const low = await app.inject({ url: "/api/rooms/default/bundle", headers: await supervisor("UNCLASSIFIED") });
+    expect(low.statusCode).toBe(200);
+    expect(low.headers["content-disposition"]).toMatch(/nizam-default-UNCLASSIFIED-\d+\.json/);
+    expect((low.json() as { documents: Array<{ name: string }> }).documents.map((d) => d.name)).toEqual(["map-default"]);
+    const high = (await app.inject({ url: "/api/rooms/default/bundle", headers: await supervisor("SECRET") })).json() as Record<string, unknown> & {
+      documents: Array<{ name: string }>;
+      classification: string;
+    };
+    expect(high.documents.map((d) => d.name)).toEqual(["map-default", "map-default.secret"]);
+    expect(high.classification).toBe("SECRET");
+
+    const verify = async (payload: unknown, clearance = "SECRET") =>
+      app.inject({ method: "POST", url: "/api/bundles/verify", headers: await as({ clearance }), payload: payload as Record<string, unknown> });
+    const ok = await verify(high);
+    expect(ok.json()).toMatchObject({ ok: true, signedBy: "north", room: "default", classification: "SECRET", documents: [{ name: "map-default" }, { name: "map-default.secret" }] });
+    expect((await verify(high, "UNCLASSIFIED")).statusCode).toBe(403);
+    const changed = await verify({ ...high, exportedBy: "someone else" });
+    expect(changed.statusCode).toBe(422);
+    expect(changed.json()).toMatchObject({ ok: false, reason: expect.stringContaining("changed after") });
+    expect((await app.inject({ url: "/api/bundles/key", headers: await as() })).json()).toEqual({ origin: "north", publicKey: keys.publicKey });
   });
 
   it("replays a room's map with only the layers the operator may open", async () => {

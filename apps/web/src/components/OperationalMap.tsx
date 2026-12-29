@@ -43,6 +43,7 @@ import { drawableLevels, roomLevel } from "@/lib/layers";
 import { useAccess } from "@/lib/useAccess";
 import { useCollab } from "@/lib/useCollab";
 import { useAnalysis } from "@/lib/useAnalysis";
+import { useBundles } from "@/lib/useBundles";
 import { useCoas } from "@/lib/useCoas";
 import { useReviews } from "@/lib/useReviews";
 import { useReplay } from "@/lib/useReplay";
@@ -304,6 +305,7 @@ function MapView({
   const replay = useReplay(room, auth.getAccessToken);
   const coas = useCoas(room, collab.doc, auth.getAccessToken);
   const analysis = useAnalysis(collab.doc, coas.coas);
+  const bundles = useBundles(room, level, collab, auth.getAccessToken);
   const reviews = useReviews(room, collab.doc, auth.getAccessToken);
   const feed = replay.active ? { ...liveFeed, snapshot: replay.snapshot, classification: replay.classification } : liveFeed;
 
@@ -681,6 +683,7 @@ function MapView({
         replay={replay}
         coas={coas}
         analysis={analysis}
+        bundles={bundles}
         reviews={reviews}
       />
       <div className="relative h-full">

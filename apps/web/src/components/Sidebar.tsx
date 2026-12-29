@@ -30,6 +30,7 @@ import { canFinish, type Draft } from "@/lib/draft";
 import { relabelOptions, roomLevel } from "@/lib/layers";
 import type { Collab, LabelledAnnotation } from "@/lib/useCollab";
 import type { Analysis } from "@/lib/useAnalysis";
+import type { Bundles } from "@/lib/useBundles";
 import type { Coas } from "@/lib/useCoas";
 import type { Reviews } from "@/lib/useReviews";
 import { SPEEDS, type Replay } from "@/lib/useReplay";
@@ -37,6 +38,7 @@ import type { TrackFeed } from "@/lib/useTracks";
 import { cn } from "@/lib/utils";
 import { ClassificationBanner } from "./ClassificationBanner";
 import { AnalysisPanel } from "./AnalysisPanel";
+import { BundlePanel } from "./BundlePanel";
 import { CoaPanel } from "./CoaPanel";
 import { ReviewPanel } from "./ReviewPanel";
 
@@ -96,6 +98,8 @@ interface SidebarProps {
   coas: Coas;
   /** Scores and wargames of the room's plans (Plan 12). */
   analysis: Analysis;
+  /** Air-gap export and import (Plan 14), for supervisors. */
+  bundles: Bundles;
   /** The room's after-action reviews (Plan 16). */
   reviews: Reviews;
 }
@@ -507,6 +511,7 @@ export function Sidebar(props: SidebarProps) {
             <Trash2 />
             Clear the map
           </Button>
+          <BundlePanel bundles={props.bundles} />
         </div>
       </Section>
     ),

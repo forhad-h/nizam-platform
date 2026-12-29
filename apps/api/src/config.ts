@@ -1,4 +1,4 @@
-import { parseBBox, type BBox } from "@nizam/core";
+import { parseBBox, parseTrustedKeys, type BBox } from "@nizam/core";
 import {
   FusedSource,
   OpenSkySource,
@@ -24,6 +24,12 @@ export interface ApiConfig {
   quakes: { source: QuakeSource; pollIntervalMs: number } | null;
   /** How long aircraft history is kept, in hours (0 keeps none). */
   historyHours: number;
+  /**
+   * Air-gap bundles (Plan 14): this site's name, its Ed25519 key pair (base64,
+   * as bayt-al-hikma/signing makes them; null to make one at start, for
+   * development), and the sites whose bundles it accepts.
+   */
+  bundles: { origin: string; keys: { publicKey: string; privateKey: string } | null; trusted: Map<string, string> };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -82,5 +88,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     pollIntervalMs,
     quakes,
     historyHours,
+    bundles: {
+      origin: env.NIZAM_SITE_NAME || "nizam-dev",
+      keys: env.NIZAM_BUNDLE_PUBLIC_KEY && env.NIZAM_BUNDLE_PRIVATE_KEY ? { publicKey: env.NIZAM_BUNDLE_PUBLIC_KEY, privateKey: env.NIZAM_BUNDLE_PRIVATE_KEY } : null,
+      trusted: parseTrustedKeys(env.NIZAM_BUNDLE_TRUSTED_KEYS),
+    },
   };
 }

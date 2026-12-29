@@ -3,6 +3,7 @@ import { cerbosUrlFromEnv, createCerbosAuthorizer } from "@nizam/authz";
 import { AuditLog, coaDecisionsBetween, coaHistory, coaStatuses, createPool, eventsBetween, recordEvent, decideCoa, documentStateAt, historySpan, loadDocumentState, listGeofences, migrate, pictureAt, readAudit, trackHistory, verifyAuditLog } from "@nizam/db";
 import { FeedPoller, TrackPoller } from "@nizam/feeds";
 import { listAnnotations, listCoas } from "@nizam/core";
+import { generateSigningKeyPair } from "bayt-al-hikma/signing";
 import * as Y from "yjs";
 import { buildApi } from "./app";
 import { loadConfig } from "./config";
@@ -70,6 +71,15 @@ const stopKeepingAlerts = config.historyHours > 0 ? alerts.subscribe((a) => void
 const stopKeepingAnomalies = config.historyHours > 0 ? anomalies.subscribe((a) => void keepEvent({ kind: "anomaly", at: a.time, body: a })) : () => {};
 
 // The hash-chained audit log of every request (Plan 15), shared with the collab server.
+// Air-gap bundles (Plan 14). Without a configured key, make one for this run and trust it, for development.
+let bundleKeys = config.bundles.keys;
+const trustedBundles = new Map(config.bundles.trusted);
+if (!bundleKeys) {
+  bundleKeys = await generateSigningKeyPair();
+  trustedBundles.set(config.bundles.origin, bundleKeys.publicKey);
+  console.warn("[api] no NIZAM_BUNDLE_PUBLIC_KEY/NIZAM_BUNDLE_PRIVATE_KEY: bundles are signed with a key made for this run, which only this run trusts");
+}
+
 const auditLog = new AuditLog(pool, (msg) => console.error(`[api] audit: ${msg}`));
 
 const app = await buildApi({
@@ -98,6 +108,12 @@ const app = await buildApi({
         },
       }
     : {}),
+  bundles: {
+    origin: config.bundles.origin,
+    ...bundleKeys,
+    trusted: trustedBundles,
+    load: (document: string) => loadDocumentState(pool, document),
+  },
   coas: {
     statuses: (doc) => coaStatuses(pool, doc),
     history: (doc, id) => coaHistory(pool, doc, id),

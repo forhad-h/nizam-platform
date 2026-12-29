@@ -40,6 +40,7 @@ import { classificationLabel, roleLabel, type LayerInfo, type Me, type RoomInfo 
 import { drawableLevels, roomLevel } from "@/lib/layers";
 import { useAccess } from "@/lib/useAccess";
 import { useCollab } from "@/lib/useCollab";
+import { useAnalysis } from "@/lib/useAnalysis";
 import { useCoas } from "@/lib/useCoas";
 import { useReviews } from "@/lib/useReviews";
 import { useReplay } from "@/lib/useReplay";
@@ -300,6 +301,7 @@ function MapView({
   // In replay (Plan 16) the map shows the recorded picture at the chosen moment instead of the live one.
   const replay = useReplay(room, auth.getAccessToken);
   const coas = useCoas(room, collab.doc, auth.getAccessToken);
+  const analysis = useAnalysis(collab.doc, coas.coas);
   const reviews = useReviews(room, collab.doc, auth.getAccessToken);
   const feed = replay.active ? { ...liveFeed, snapshot: replay.snapshot, classification: replay.classification } : liveFeed;
 
@@ -674,6 +676,7 @@ function MapView({
         onToggleAircraft={setShowAircraft}
         replay={replay}
         coas={coas}
+        analysis={analysis}
         reviews={reviews}
       />
       <div className="relative h-full">

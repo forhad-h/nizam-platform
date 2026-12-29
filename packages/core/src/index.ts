@@ -10,3 +10,5 @@ export * from "./alerts";
 export * from "./anomalies";
 export * from "./coas";
 export * from "./reviews";
+export * from "./analysis";
+export * from "./wargame";

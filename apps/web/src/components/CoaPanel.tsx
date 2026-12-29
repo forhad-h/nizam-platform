@@ -151,6 +151,44 @@ function CoaEditor(props: CoaPanelProps & { coa: Coa; setMessage: (m: string | n
                 onChange={(e) => e.target.value && setPhases(coa.phases.map((x, j) => (j === i ? { ...x, end: fromLocalInput(e.target.value) } : x)))}
               />
             </div>
+            <div className="text-muted-foreground col-span-2 flex items-center gap-1 text-[11px]">
+              <label className="flex items-center gap-1">
+                Chance it works
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step={5}
+                  className="border-input bg-background h-6 w-12 rounded border px-1"
+                  value={Math.round((p.chance ?? 1) * 100)}
+                  disabled={!editable}
+                  aria-label="Chance it works (%)"
+                  onChange={(e) => {
+                    const v = Math.min(100, Math.max(0, Number(e.target.value)));
+                    if (Number.isFinite(v)) setPhases(coa.phases.map((x, j) => (j === i ? { ...x, chance: v / 100 } : x)));
+                  }}
+                />
+                %
+              </label>
+              <label className="flex items-center gap-1">
+                may run over
+                <input
+                  type="number"
+                  min={0}
+                  max={300}
+                  step={10}
+                  className="border-input bg-background h-6 w-12 rounded border px-1"
+                  value={Math.round((p.slip ?? 0) * 100)}
+                  disabled={!editable}
+                  aria-label="May run over (%)"
+                  onChange={(e) => {
+                    const v = Math.min(300, Math.max(0, Number(e.target.value)));
+                    if (Number.isFinite(v)) setPhases(coa.phases.map((x, j) => (j === i ? { ...x, slip: v / 100 } : x)));
+                  }}
+                />
+                %
+              </label>
+            </div>
           </div>
         ))}
         {editable ? (

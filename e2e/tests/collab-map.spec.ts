@@ -505,3 +505,46 @@ test("an after-action review is written together and filled from the record", as
   await author.getByRole("button", { name: "Replay this period" }).click();
   await expect(author.getByTestId("replay-banner")).toBeVisible();
 });
+
+test("plans are scored side by side, wargamed, and put in a briefing to print", async ({ browser }) => {
+  const url = roomUrl();
+  const author = await openPage(browser);
+  const viewer = await openPage(browser);
+  await Promise.all([signIn(author, url, "amira"), signIn(viewer, url, "dana")]);
+  await expect(author.getByTestId("collab-status")).toHaveText("Live");
+
+  // Two plans, one with a phase that works only half the time.
+  await author.getByRole("button", { name: "New plan" }).click();
+  await author.getByLabel("Plan title").fill("Hold north");
+  await author.getByRole("button", { name: "Add phase" }).click();
+  await author.getByLabel("Chance it works (%)").fill("50");
+  await author.getByRole("button", { name: "New plan" }).click();
+  await author.getByLabel("Plan title").fill("Go around");
+  await author.getByRole("button", { name: "Add phase" }).click();
+
+  const compare = author.getByTestId("analysis");
+  await compare.getByRole("button", { name: "Use the usual criteria" }).click();
+  await compare.getByLabel("Hold north: Achieves the mission").selectOption("5");
+  await compare.getByLabel("Go around: Achieves the mission").selectOption("2");
+  await expect(compare.getByTestId("plan-score")).toHaveText(["100% (best)", "40%"]);
+  await expect(compare.getByTestId("plan-wargame").first()).toHaveText(/^(4[0-9]|5[0-9])%$/);
+  await expect(compare.getByTestId("plan-wargame").last()).toHaveText("100%");
+
+  // Dana sees the same table but can't score.
+  const seen = viewer.getByTestId("analysis");
+  await expect(seen.getByTestId("plan-score")).toHaveText(["100% (best)", "40%"]);
+  await expect(seen.getByLabel("Hold north: Achieves the mission")).toBeDisabled();
+
+  // The briefing carries the room's marking and prints on its own.
+  await compare.getByRole("button", { name: "Decision briefing" }).click();
+  const briefing = author.getByTestId("briefing");
+  await expect(briefing.getByRole("heading", { name: "Decision briefing" })).toBeVisible();
+  await expect(briefing.getByTestId("briefing-best")).toContainText("Hold north scores highest");
+  await expect(briefing.getByTestId("classification")).toHaveText([/UNCLASSIFIED/, /UNCLASSIFIED/]);
+  await expect(briefing).toContainText("Weakest phase: Phase 1");
+  await author.emulateMedia({ media: "print" });
+  await expect(author.getByTestId("coas")).toBeHidden();
+  await expect(briefing).toBeVisible();
+  const pdf = await author.pdf();
+  expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
+});

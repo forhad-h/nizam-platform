@@ -7,6 +7,7 @@ import {
   COA_STATUSES,
   annotationLevel,
   highest,
+  isLevel,
   transitionFor,
   parseMapDocument,
   levelsAbove,
@@ -443,7 +444,7 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
    * if this operator could have seen it live (and redacted the same way), and
    * the decisions on the room's courses of action.
    */
-  app.get<{ Querystring: { room?: string; from?: string; to?: string } }>("/api/replay/events", async (request, reply) => {
+  app.get<{ Querystring: { room?: string; from?: string; to?: string; level?: string } }>("/api/replay/events", async (request, reply) => {
     if (!opts.replay?.events) return reply.code(404).send({ error: "the replay timeline is switched off" });
     const name = request.query.room ?? "";
     const from = Number(request.query.from);
@@ -452,7 +453,11 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
     const room = roomFor(name);
     const user = request.operator!;
     if (!(await opts.authorizer.rooms(user, [room])).get(room.name)?.read) return reply.code(403).send({ error: "you may not open this room" });
-    const view = await viewFor(user);
+    // With `level`, as someone cleared no higher would see it: for text going where such readers are.
+    const cap = request.query.level;
+    if (cap !== undefined && !isLevel(cap)) return reply.code(400).send({ error: "invalid level" });
+    const full = await viewFor(user);
+    const view = cap ? full.capped(cap) : full;
     const alertOk = alertFilter(user, view);
     const anomalyOk = anomalyFor(view);
     const inRoom = (document: string) => parseMapDocument(document).room === room.name;

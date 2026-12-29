@@ -30,11 +30,13 @@ import { canFinish, type Draft } from "@/lib/draft";
 import { relabelOptions, roomLevel } from "@/lib/layers";
 import type { Collab, LabelledAnnotation } from "@/lib/useCollab";
 import type { Coas } from "@/lib/useCoas";
+import type { Reviews } from "@/lib/useReviews";
 import { SPEEDS, type Replay } from "@/lib/useReplay";
 import type { TrackFeed } from "@/lib/useTracks";
 import { cn } from "@/lib/utils";
 import { ClassificationBanner } from "./ClassificationBanner";
 import { CoaPanel } from "./CoaPanel";
+import { ReviewPanel } from "./ReviewPanel";
 
 export type Mode = "select" | AnnotationKind;
 
@@ -90,6 +92,8 @@ interface SidebarProps {
   replay: Replay;
   /** The room's courses of action (Plan 11). */
   coas: Coas;
+  /** The room's after-action reviews (Plan 16). */
+  reviews: Reviews;
 }
 
 function Dot({ color }: { color: string }) {
@@ -281,7 +285,7 @@ function ReplayControls({ replay }: { replay: Replay }) {
   if (!replay.active) {
     return (
       <div className="mt-2">
-        <Button type="button" size="xs" variant="outline" onClick={replay.start} data-testid="replay-start">
+        <Button type="button" size="xs" variant="outline" onClick={() => replay.start()} data-testid="replay-start">
           <History />
           Replay
         </Button>
@@ -461,6 +465,19 @@ export function Sidebar(props: SidebarProps) {
           annotations={collab.annotations.filter((a) => !a.layer).map((a) => ({ id: a.id, label: a.label, kind: KIND_LABEL[a.kind] }))}
           selectedId={props.selectedId}
           onSelect={(id) => props.onSelect(id)}
+        />
+      </Section>
+    ),
+    reviews: () => (
+      <Section title={`After-action reviews (${props.reviews.reviews.length})`} key="reviews">
+        <ReviewPanel
+          doc={collab.doc}
+          reviews={props.reviews}
+          access={access}
+          room={room.name}
+          roomLevel={level}
+          me={{ sub: me.sub, name: operator.name }}
+          onReplay={(at) => (props.replay.active ? props.replay.seek(at) : props.replay.start(at))}
         />
       </Section>
     ),

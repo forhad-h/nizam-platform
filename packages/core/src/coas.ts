@@ -84,15 +84,17 @@ export function updateCoa(doc: Y.Doc, id: string, patch: CoaPatch, now = Date.no
 }
 
 /**
- * Replaces a COA's summary with `text`, changing only the part that differs
- * (common start and end kept), so two people typing in different places both keep their words.
+ * Replaces the shared text kept under `id` in the map `key` with `text`,
+ * changing only the part that differs (common start and end kept), so two
+ * people typing in different places both keep their words.
  */
-export function setCoaSummary(doc: Y.Doc, id: string, text: string): void {
-  let ytext = summaries(doc).get(id);
+export function setSharedText(doc: Y.Doc, key: string, id: string, text: string): void {
+  const map = doc.getMap<Y.Text>(key);
+  let ytext = map.get(id);
   doc.transact(() => {
     if (!(ytext instanceof Y.Text)) {
       ytext = new Y.Text();
-      summaries(doc).set(id, ytext);
+      map.set(id, ytext);
     }
     const old = ytext.toString();
     if (old === text) return;
@@ -103,6 +105,11 @@ export function setCoaSummary(doc: Y.Doc, id: string, text: string): void {
     if (old.length - start - end > 0) ytext.delete(start, old.length - start - end);
     if (text.length - start - end > 0) ytext.insert(start, text.slice(start, text.length - end));
   });
+}
+
+/** Replaces a COA's summary with `text` (see setSharedText). */
+export function setCoaSummary(doc: Y.Doc, id: string, text: string): void {
+  setSharedText(doc, COA_SUMMARIES_KEY, id, text);
 }
 
 export function removeCoa(doc: Y.Doc, id: string): boolean {

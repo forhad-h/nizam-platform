@@ -397,7 +397,8 @@ test("replay shows the recorded air picture, then goes back to live", async ({ b
   await expect(page.getByTestId("replay-time")).not.toHaveText(before ?? "", { timeout: 10_000 });
   await page.getByRole("button", { name: "Pause" }).click();
   // The anomalies raised earlier in the run are marked on the timeline; clicking one goes there.
-  const mark = page.getByTestId("replay-events").locator('[data-kind="anomaly"]').first();
+  // The latest one, well after where replay started.
+  const mark = page.getByTestId("replay-events").locator('[data-kind="anomaly"]').last();
   await expect(mark).toBeVisible();
   const paused = await page.getByTestId("replay-time").textContent();
   // The live anomaly list above keeps growing and shifting the panel, so the mark is clicked where it is rather than waited on to sit still.
@@ -479,4 +480,28 @@ test("replay keeps the map as it stood: a drawing removed later is still there b
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect.poll(() => mapAt(Date.now()), { timeout: 20_000 }).toEqual([]);
   expect(await mapAt(whileThere)).toEqual(["Old post"]);
+});
+
+test("an after-action review is written together and filled from the record", async ({ browser }) => {
+  const url = roomUrl();
+  const author = await openPage(browser);
+  const viewer = await openPage(browser);
+  await Promise.all([signIn(author, url, "amira"), signIn(viewer, url, "dana")]);
+
+  await author.getByRole("button", { name: "New review" }).click();
+  await author.getByLabel("Review title").fill("Last hour");
+  await author.getByLabel("Review notes").fill("What went well: the watch held.");
+  // The anomalies the synthetic feed acted out earlier in the run are in the record.
+  await author.getByRole("button", { name: "Add the record" }).click();
+  await expect(author.getByLabel("Review notes")).toHaveValue(/From the record, .*anomalies/s);
+  await expect(author.getByLabel("Review notes")).toHaveValue(/Anomaly \(/);
+
+  // Dana reads it live but can't change it.
+  await viewer.getByTestId("reviews").getByText("Last hour").click();
+  await expect(viewer.getByLabel("Review notes")).toHaveValue(/What went well: the watch held\./);
+  await expect(viewer.getByLabel("Review notes")).toBeDisabled();
+
+  // The period can be watched again.
+  await author.getByRole("button", { name: "Replay this period" }).click();
+  await expect(author.getByTestId("replay-banner")).toBeVisible();
 });

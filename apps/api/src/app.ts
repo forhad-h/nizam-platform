@@ -361,7 +361,7 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
     const check = await verifyBundle(request.body, b.trusted);
     if (!check.ok) return reply.code(422).send({ ok: false, reason: check.reason });
     const user = request.operator!;
-    if (!dominates(user.clearance, check.bundle.classification)) {
+    if (!isLevel(user.clearance) || !dominates(user.clearance, check.bundle.classification)) {
       return reply.code(403).send({ ok: false, reason: `This bundle is marked ${check.bundle.classification}, above your clearance.` });
     }
     const { signature: _s, documents, ...rest } = check.bundle;

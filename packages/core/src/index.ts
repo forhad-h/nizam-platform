@@ -12,3 +12,4 @@ export * from "./coas";
 export * from "./reviews";
 export * from "./analysis";
 export * from "./wargame";
+export * from "./bundles";

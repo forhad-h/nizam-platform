@@ -585,3 +585,53 @@ test("the map opens from this device's copy when the collab server can't be reac
   await expect(other.getByText("Offline point")).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId("offline-note")).toHaveCount(0);
 });
+
+test("a supervisor carries a room across an air gap in a signed bundle", async ({ browser }) => {
+  const from = roomUrl();
+  const to = roomUrl();
+  const room = new URL(from, "http://localhost").searchParams.get("room")!;
+  const page = await openPage(browser);
+  await signIn(page, from, "amira");
+  await page.keyboard.press("p");
+  await clickMap(page, 0.5, 0.5);
+  await page.keyboard.press("Escape");
+  await page.getByText("Untitled point").click();
+  await page.getByLabel("Label").fill("Carried point");
+  await page.getByLabel("Label").press("Enter");
+  // The bundle holds the map as the collab server last saved it, a few seconds after the edit.
+  await expect
+    .poll(
+      async () => {
+        const res = await page.request.get(`http://localhost:4000/api/rooms/${room}/bundle`, { headers: { authorization: `Bearer ${await tokenOf(page)}` } });
+        if (!res.ok()) return false;
+        const body = (await res.json()) as { documents: Array<{ state: string }> };
+        return body.documents.some((d) => Buffer.from(d.state, "base64").includes("Carried point"));
+      },
+      { timeout: 20_000 },
+    )
+    .toBe(true);
+
+  const download = page.waitForEvent("download");
+  await page.getByTestId("bundles").getByRole("button", { name: "Export this room" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(new RegExp(`^nizam-${room}-UNCLASSIFIED-\\d+\\.json$`));
+  const path = await file.path();
+
+  // Into another room: checked, then merged.
+  await page.goto(to);
+  await expect(page.getByTestId("collab-status")).toHaveText("Live", { timeout: 30_000 });
+  await expect(page.getByText("Carried point")).toHaveCount(0);
+  await page.getByLabel("Bundle file").setInputFiles(path);
+  await expect(page.getByTestId("bundle-summary")).toContainText(`room ${room}`);
+  await expect(page.getByTestId("bundle-summary")).toContainText("marked UNCLASSIFIED");
+  await page.getByRole("button", { name: "Merge into this room" }).click();
+  await expect(page.getByTestId("bundle-message")).toContainText("Merged the UNCLASSIFIED map");
+  await expect(page.getByText("Carried point")).toBeVisible();
+
+  // A changed file is refused.
+  const fs = await import("node:fs/promises");
+  const tampered = JSON.parse(await fs.readFile(path, "utf8")) as Record<string, unknown>;
+  tampered.exportedBy = "someone else";
+  await page.getByLabel("Bundle file").setInputFiles({ name: "changed.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(tampered)) });
+  await expect(page.getByTestId("bundle-message")).toContainText("changed after it was signed");
+});

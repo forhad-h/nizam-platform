@@ -2,6 +2,12 @@ import cors from "@fastify/cors";
 import { AuthError, bearerToken, type Identity, type TokenVerifier } from "@nizam/auth";
 import { aggregateOf, ALL_LABELLED_TRACK_SLICES, AuthzUnavailable, TrackView, type Authorizer } from "@nizam/authz";
 import {
+  BUNDLE_FORMAT,
+  bundleFileName,
+  dominates,
+  encodeState,
+  signBundle,
+  verifyBundle,
   coaDigest,
   coaContent,
   COA_STATUSES,
@@ -113,6 +119,18 @@ export interface BuildApiOptions {
     /** Geofence alerts and anomalies raised between two times, as kept. */
     events?(fromMs: number, toMs: number): Promise<PictureEvent[]>;
   };
+  /**
+   * Air-gap bundles (Plan 14): this site's name and Ed25519 key pair (keys as
+   * in bayt-al-hikma/signing), the sites whose bundles it accepts (name to
+   * public key), and each map document's state as the collab server last saved it.
+   */
+  bundles?: {
+    origin: string;
+    publicKey: string;
+    privateKey: string;
+    trusted: ReadonlyMap<string, string>;
+    load(document: string): Promise<Uint8Array | null>;
+  };
   /** The hash-chained audit log (Plan 15), when switched on: every /api request is recorded. */
   audit?: {
     record(entry: AuditEntry): void;
@@ -127,7 +145,8 @@ export interface BuildApiOptions {
 
 export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger: opts.logger ?? false });
-  await app.register(cors, { origin: opts.corsOrigins ?? ["http://localhost:3000"] });
+  // The bundle route names its file (with its marking) in content-disposition, which the web app reads.
+  await app.register(cors, { origin: opts.corsOrigins ?? ["http://localhost:3000"], exposedHeaders: ["content-disposition"] });
 
   /** What of the picture this operator may view: slices, and labels within them. */
   const viewFor = async (user: Identity) => new TrackView(await opts.authorizer.trackSlices(user, ALL_LABELLED_TRACK_SLICES));
@@ -264,9 +283,9 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
    * for rooms they may not open too (access all false), so the web app can
    * say why. Lists the room's classified layers the operator may open.
    */
-  app.get<{ Params: { name: string } }>("/api/rooms/:name", async (request, reply) => {
-    if (!ROOM_NAME.test(request.params.name)) return reply.code(400).send({ error: "invalid room name" });
-    const room = roomFor(request.params.name);
+  /** A room, the operator's access to it, and the classified layers of it they may open. */
+  const roomWithLayers = async (user: Identity, name: string) => {
+    const room = roomFor(name);
     // The room and each level above it, asked about in one go.
     // Layers are asked about as "<room>.<level>", classified at their level.
     const docs = [null, ...levelsAbove(room.classification)].map((layer) => ({
@@ -274,15 +293,79 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
       document: mapDocumentName(room.name, layer),
       resource: { ...roomForDocument({ room: room.name, layer }), name: layer ? `${room.name}.${levelSlug(layer)}` : room.name },
     }));
-    const access = await opts.authorizer.rooms(request.operator!, docs.map((d) => d.resource));
+    const access = await opts.authorizer.rooms(user, docs.map((d) => d.resource));
     const roomAccess = access.get(room.name)!;
-    // Don't describe a room to someone who may not open it.
-    if (!roomAccess.read) return { name: room.name, access: NO_ACCESS };
     const layers: LayerEntry[] = docs.flatMap(({ layer, document, resource }) => {
       const a = access.get(resource.name)!;
       return layer && a.read ? [{ level: layer, document, access: a }] : [];
     });
-    return { ...room, access: roomAccess, layers };
+    return { room, access: roomAccess, layers };
+  };
+
+  app.get<{ Params: { name: string } }>("/api/rooms/:name", async (request, reply) => {
+    if (!ROOM_NAME.test(request.params.name)) return reply.code(400).send({ error: "invalid room name" });
+    const { room, access, layers } = await roomWithLayers(request.operator!, request.params.name);
+    // Don't describe a room to someone who may not open it.
+    if (!access.read) return { name: room.name, access: NO_ACCESS };
+    return { ...room, access, layers };
+  });
+
+  /** This site's bundle key, for the other side of an air gap to trust (Plan 14). */
+  app.get("/api/bundles/key", async (_request, reply) => {
+    if (!opts.bundles) return reply.code(404).send({ error: "air-gap bundles are switched off" });
+    return { origin: opts.bundles.origin, publicKey: opts.bundles.publicKey };
+  });
+
+  /**
+   * A signed bundle of a room's map: its own document and every classified
+   * layer of it this supervisor may open, as last saved, marked with the
+   * highest level among them. Room supervisors only: it takes the map out.
+   */
+  app.get<{ Params: { name: string } }>("/api/rooms/:name/bundle", async (request, reply) => {
+    const b = opts.bundles;
+    if (!b) return reply.code(404).send({ error: "air-gap bundles are switched off" });
+    if (!ROOM_NAME.test(request.params.name)) return reply.code(400).send({ error: "invalid room name" });
+    const user = request.operator!;
+    const { room, access, layers } = await roomWithLayers(user, request.params.name);
+    if (!access.admin) return reply.code(403).send({ error: "only a supervisor of this room may export it" });
+    const wanted = [{ name: mapDocumentName(room.name, null), level: room.classification }, ...layers.map((l) => ({ name: l.document, level: l.level }))];
+    const documents = (await Promise.all(wanted.map(async (d) => ({ ...d, state: await b.load(d.name) })))).flatMap((d) =>
+      d.state ? [{ name: d.name, level: d.level, state: encodeState(d.state) }] : [],
+    );
+    if (documents.length === 0) return reply.code(409).send({ error: "nothing of this room is saved yet; try again in a few seconds" });
+    const bundle = await signBundle(
+      {
+        format: BUNDLE_FORMAT,
+        origin: b.origin,
+        room: room.name,
+        classification: highest(...documents.map((d) => d.level)),
+        exportedAt: Date.now(),
+        exportedBy: user.username,
+        documents,
+        signer: b.publicKey,
+      },
+      b.privateKey,
+    );
+    return reply.header("content-disposition", `attachment; filename="${bundleFileName(bundle)}"`).send(bundle);
+  });
+
+  /**
+   * Checks a bundle carried in: well formed, signed by a site this one trusts,
+   * unchanged since, and marked no higher than the operator's clearance. The
+   * web app then merges its documents into the maps the operator may edit,
+   * where the collab server checks every change as usual.
+   */
+  app.post("/api/bundles/verify", { bodyLimit: 60_000_000 }, async (request, reply) => {
+    const b = opts.bundles;
+    if (!b) return reply.code(404).send({ error: "air-gap bundles are switched off" });
+    const check = await verifyBundle(request.body, b.trusted);
+    if (!check.ok) return reply.code(422).send({ ok: false, reason: check.reason });
+    const user = request.operator!;
+    if (!dominates(user.clearance, check.bundle.classification)) {
+      return reply.code(403).send({ ok: false, reason: `This bundle is marked ${check.bundle.classification}, above your clearance.` });
+    }
+    const { signature: _s, documents, ...rest } = check.bundle;
+    return { ok: true, signedBy: check.signedBy, ...rest, documents: documents.map(({ name, level }) => ({ name, level })) };
   });
 
   /** A room and this operator's access to it, for the COA routes (COAs live in the room's own document). */

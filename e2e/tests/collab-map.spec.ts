@@ -548,3 +548,40 @@ test("plans are scored side by side, wargamed, and put in a briefing to print", 
   const pdf = await author.pdf();
   expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
 });
+
+test("the map opens from this device's copy when the collab server can't be reached, and edits made meanwhile are sent later", async ({ browser }) => {
+  const url = roomUrl();
+  const page = await openPage(browser);
+  const other = await openPage(browser);
+  await Promise.all([signIn(page, url, "bilal"), signIn(other, url, "amira")]);
+  await page.keyboard.press("p");
+  await clickMap(page, 0.45, 0.45);
+  await page.keyboard.press("Escape");
+  await page.getByText("Untitled point").click();
+  await page.getByLabel("Label").fill("Kept point");
+  await page.getByLabel("Label").press("Enter");
+  await expect(other.getByText("Kept point")).toBeVisible();
+
+  // Cut Bilal off from the collab server (sockets to it close at once), then reload.
+  let blocked = true;
+  await page.routeWebSocket(/:1234/, (ws) => (blocked ? ws.close() : ws.connectToServer()));
+  await page.reload();
+  await expect(page.getByText("Kept point")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("collab-status")).not.toHaveText("Live");
+  await expect(page.getByTestId("offline-note")).toContainText("kept on this device");
+
+  await page.keyboard.press("p");
+  await clickMap(page, 0.55, 0.55);
+  await page.keyboard.press("Escape");
+  await page.getByText("Untitled point").click();
+  await page.getByLabel("Label").fill("Offline point");
+  await page.getByLabel("Label").press("Enter");
+  await expect(page.getByTestId("offline-note")).toContainText(/waits? here/);
+  await expect(other.getByText("Offline point")).toHaveCount(0);
+
+  // Back online: the edit reaches Amira.
+  blocked = false;
+  await expect(page.getByTestId("collab-status")).toHaveText("Live", { timeout: 45_000 });
+  await expect(other.getByText("Offline point")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("offline-note")).toHaveCount(0);
+});

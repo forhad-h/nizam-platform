@@ -141,6 +141,9 @@ importers:
       world-atlas:
         specifier: ^2.0.2
         version: 2.0.2
+      y-indexeddb:
+        specifier: ^9.0.12
+        version: 9.0.12(yjs@13.6.33)
       yjs:
         specifier: ^13.6.33
         version: 13.6.33
@@ -2212,7 +2215,7 @@ packages:
     hasBin: true
 
   bayt-al-hikma@https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.15.0/bayt-al-hikma-0.15.0.tgz:
-    resolution: {integrity: sha512-9o+W97TvZEL8BrtE4YQjl7gR2fW2be9xiYv/noJRrk8Fm3SIBOZNlPMV5KVL0Ogjt0xIV8eHVHWMAAjsZBYBTA==, tarball: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.15.0/bayt-al-hikma-0.15.0.tgz}
+    resolution: {tarball: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.15.0/bayt-al-hikma-0.15.0.tgz}
     version: 0.15.0
     engines: {node: '>=22.12.0'}
     peerDependencies:
@@ -3898,6 +3901,12 @@ packages:
   xtend@4.0.2:
     resolution: {integrity: sha512-LKYU1iAXJXUgAXn9URjiu+MWhyUXHsvfp7mcuYm9dSUKK0/CjtrUwFAxD82/mCWbtLsGjFIad0wIsod4zrTAEQ==}
     engines: {node: '>=0.4'}
+
+  y-indexeddb@9.0.12:
+    resolution: {integrity: sha512-9oCFRSPPzBK7/w5vOkJBaVCQZKHXB/v6SIT+WYhnJxlEC61juqG0hBrAf+y3gmSMLFLwICNH9nQ53uscuse6Hg==}
+    engines: {node: '>=16.0.0', npm: '>=8.0.0'}
+    peerDependencies:
+      yjs: ^13.0.0
 
   y-protocols@1.0.7:
     resolution: {integrity: sha512-YSVsLoXxO67J6eE/nV4AtFtT3QEotZf5sK5BHxFBXso7VDUT3Tx07IfA6hsu5Q5OmBdMkQVmFZ9QOA7fikWvnw==}
@@ -7766,6 +7775,11 @@ snapshots:
   world-atlas@2.0.2: {}
 
   xtend@4.0.2: {}
+
+  y-indexeddb@9.0.12(yjs@13.6.33):
+    dependencies:
+      lib0: 0.2.121
+      yjs: 13.6.33
 
   y-protocols@1.0.7(yjs@13.6.33):
     dependencies:

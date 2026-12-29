@@ -87,8 +87,9 @@ Done: the **Compare plans** panel. The room agrees weighted criteria (1 to 5; a 
 
 ### Phase 5: Air-gap and resilience
 
-**⬜ 13. Offline-first client**
+**🟡 13. Offline-first client** (local copies and queued edits done; app shell and tile packages left)
 y-indexeddb for local document storage; queued edits sync on reconnect; offline tile packages (PMTiles) alongside the bundled basemap.
+Done: every map document an operator opens (the room and each classified layer they may open) is also kept in the browser with y-indexeddb, per operator and document (`apps/web/src/lib/localCopy.ts`). The map shows this device's copy before the server answers and while it can't be reached; edits made meanwhile are kept there and sent on reconnect, where the collab server checks them like any other change. The sidebar says when it is showing the device's copy and how many edits wait. Signing out deletes every copy on the device, and a layer the access check no longer lists (clearance or need-to-know changed) loses its copy. Left: a service worker so the app itself opens with no network at all (today the page, sign-in and API still need the network), and PMTiles packages.
 
 **⬜ 14. Air-gap transfer**
 Sneakernet sync: export and import signed bundles of Yjs updates and track history for one-way transfer (USB, data diode).

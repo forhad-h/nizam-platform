@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Button } from "@/components/ui/button";
 import { currentPath, isUsable, userManager, type SignInState } from "@/lib/auth";
 import { Loading, NoticeCard } from "./Screen";
+import { forgetLocalCopies } from "@/lib/localCopy";
 
 export type AuthStatus = "loading" | "signed-out" | "expired" | "signed-in";
 
@@ -135,6 +136,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    // What the operator was allowed to see stays on no device after they leave (Plan 13).
+    await forgetLocalCopies();
     const um = userManager();
     const current = await um.getUser();
     if (current?.id_token) await um.signoutRedirect({ id_token_hint: current.id_token });

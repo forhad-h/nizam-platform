@@ -618,6 +618,12 @@ export function Sidebar(props: SidebarProps) {
           </Badge>
           <RoomSwitcher room={room} rooms={props.rooms} />
         </div>
+        {!collab.synced && collab.status !== "connected" && (collab.localLoaded || collab.unsynced > 0) ? (
+          <p className="text-muted-foreground mt-1 text-[11px]" data-testid="offline-note">
+            Showing the map as kept on this device.
+            {collab.unsynced > 0 ? ` ${collab.unsynced} ${collab.unsynced === 1 ? "edit waits" : "edits wait"} here and will be sent when the connection is back.` : " Edits you make are kept here and sent when the connection is back."}
+          </p>
+        ) : null}
         <div className="mt-1 flex flex-wrap items-center gap-1.5">
           <Badge variant="outline" data-testid="room-access">
             {access.admin ? <Shield /> : access.draw ? <Pencil /> : <Eye />}

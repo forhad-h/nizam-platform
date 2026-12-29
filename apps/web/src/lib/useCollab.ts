@@ -20,6 +20,7 @@ import * as Y from "yjs";
 import type { Auth } from "@/components/AuthProvider";
 import type { LayerInfo } from "./access";
 import { collabUrl } from "./config";
+import { forgetLocalCopies, fromLocalCopy, keepLocally, localCopyName } from "./localCopy";
 
 export type CollabStatus = "connecting" | "connected" | "disconnected";
 
@@ -38,6 +39,10 @@ export interface Collab {
   /** Every annotation this operator can see, from the room and its layers, oldest first. */
   annotations: LabelledAnnotation[];
   peers: PeerPresence[];
+  /** Changes the operator made to the room's map while it wasn't in sync (kept on the device meanwhile). */
+  unsynced: number;
+  /** Whether this device's copy of the room's map has been loaded (Plan 13). */
+  localLoaded: boolean;
   /** Layers open and in sync, by level. */
   layersSynced: Partial<Record<Level, boolean>>;
   /** The document an annotation lives in. */
@@ -65,7 +70,11 @@ function join(
   document: Y.Doc,
   getAccessToken: () => Promise<string>,
   onTokenRenewed: (listener: () => void) => () => void,
-  handlers: { onStatus?: (s: CollabStatus) => void; onSynced?: (synced: boolean) => void; onAwareness?: (p: HocuspocusProvider) => void },
+  handlers: {
+    onStatus?: (s: CollabStatus) => void;
+    onSynced?: (synced: boolean) => void;
+    onAwareness?: (p: HocuspocusProvider) => void;
+  },
 ): Joined {
   let failures = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -155,6 +164,8 @@ export function useCollab(
   const [status, setStatus] = useState<CollabStatus>("connecting");
   const [synced, setSynced] = useState(false);
   const [peers, setPeers] = useState<PeerPresence[]>([]);
+  const [unsynced, setUnsynced] = useState(0);
+  const [localLoaded, setLocalLoaded] = useState(false);
   const [layersSynced, setLayersSynced] = useState<Partial<Record<Level, boolean>>>({});
   // Bumped whenever any open document's annotations change.
   const [version, setVersion] = useState(0);
@@ -173,9 +184,21 @@ export function useCollab(
       provider.setAwarenessField("selection", presenceRef.current.selection);
     };
     let published: HocuspocusProvider | null = null;
+    let syncedNow = false;
+    // The operator's own edits while the server can't confirm them; they are kept on the device meanwhile.
+    const countEdit = (_update: Uint8Array, origin: unknown) => {
+      if (!syncedNow && !(origin instanceof HocuspocusProvider) && !fromLocalCopy(origin)) setUnsynced((n) => n + 1);
+    };
+    ydoc.on("update", countEdit);
+    const local = keepLocally(localCopyName(operatorRef.current.id, `map-${room}`), ydoc);
+    void local.loaded.then(() => setLocalLoaded(true));
     const joined = join(`map-${room}`, ydoc, getAccessToken, onTokenRenewed, {
       onStatus: setStatus,
-      onSynced: setSynced,
+      onSynced: (state) => {
+        syncedNow = state;
+        setSynced(state);
+        if (state) setUnsynced(0);
+      },
       onAwareness: (provider) => {
         // A rejoin builds a new provider: tell it who we are.
         if (published !== provider) {
@@ -197,7 +220,10 @@ export function useCollab(
 
     return () => {
       annotationsMap.unobserve(bump);
+      ydoc.off("update", countEdit);
       joined.destroy();
+      local.destroy();
+      setLocalLoaded(false);
       baseRef.current = null;
       setPeers([]);
       setSynced(false);
@@ -214,6 +240,11 @@ export function useCollab(
   );
   useEffect(() => {
     const bump = () => setVersion((v) => v + 1);
+    const me = operatorRef.current.id;
+    // A layer no longer on the list (clearance or need-to-know changed) leaves no copy on this device.
+    const keep = new Set([...layerDocs.map(({ info }) => localCopyName(me, info.document))]);
+    void forgetLocalCopies(localCopyName(me, `map-${room}.`), keep);
+    const locals = layerDocs.map(({ info, doc: ydoc }) => keepLocally(localCopyName(me, info.document), ydoc));
     const joined = layerDocs.map(({ info, doc: ydoc }) => {
       getAnnotationsMap(ydoc).observe(bump);
       return join(info.document, ydoc, getAccessToken, onTokenRenewed, {
@@ -222,10 +253,11 @@ export function useCollab(
     });
     return () => {
       joined.forEach((j) => j.destroy());
+      locals.forEach((l) => l.destroy());
       layerDocs.forEach(({ doc: ydoc }) => getAnnotationsMap(ydoc).unobserve(bump));
       setLayersSynced({});
     };
-  }, [layerDocs, getAccessToken, onTokenRenewed]);
+  }, [room, layerDocs, getAccessToken, onTokenRenewed]);
 
   const annotations = useMemo(() => {
     void version;
@@ -278,5 +310,5 @@ export function useCollab(
     [layerDocs, roomAccess],
   );
 
-  return { doc, status, synced, annotations, peers, layersSynced, docOf, docForLevel, accessOf, setCursor, setSelection };
+  return { doc, status, synced, unsynced, localLoaded, annotations, peers, layersSynced, docOf, docForLevel, accessOf, setCursor, setSelection };
 }

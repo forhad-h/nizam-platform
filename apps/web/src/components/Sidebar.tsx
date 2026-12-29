@@ -29,12 +29,14 @@ import { accessLabel, classificationLabel, panelsFor, regionLabel, roleLabel, ty
 import { canFinish, type Draft } from "@/lib/draft";
 import { relabelOptions, roomLevel } from "@/lib/layers";
 import type { Collab, LabelledAnnotation } from "@/lib/useCollab";
+import type { Analysis } from "@/lib/useAnalysis";
 import type { Coas } from "@/lib/useCoas";
 import type { Reviews } from "@/lib/useReviews";
 import { SPEEDS, type Replay } from "@/lib/useReplay";
 import type { TrackFeed } from "@/lib/useTracks";
 import { cn } from "@/lib/utils";
 import { ClassificationBanner } from "./ClassificationBanner";
+import { AnalysisPanel } from "./AnalysisPanel";
 import { CoaPanel } from "./CoaPanel";
 import { ReviewPanel } from "./ReviewPanel";
 
@@ -92,6 +94,8 @@ interface SidebarProps {
   replay: Replay;
   /** The room's courses of action (Plan 11). */
   coas: Coas;
+  /** Scores and wargames of the room's plans (Plan 12). */
+  analysis: Analysis;
   /** The room's after-action reviews (Plan 16). */
   reviews: Reviews;
 }
@@ -466,6 +470,11 @@ export function Sidebar(props: SidebarProps) {
           selectedId={props.selectedId}
           onSelect={(id) => props.onSelect(id)}
         />
+      </Section>
+    ),
+    compare: () => (
+      <Section title="Compare plans" key="compare">
+        <AnalysisPanel doc={collab.doc} coas={props.coas} analysis={props.analysis} access={access} me={{ sub: me.sub, name: operator.name }} room={room.name} roomLevel={level} />
       </Section>
     ),
     reviews: () => (

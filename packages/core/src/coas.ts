@@ -18,6 +18,10 @@ export const phaseSchema = z.object({
   /** Planned start and end, epoch ms. */
   start: z.number(),
   end: z.number(),
+  /** For wargaming (Plan 12): the chance this phase achieves what it is for, 0 to 1 (unset means certain). */
+  chance: z.number().min(0).max(1).optional(),
+  /** For wargaming: how far it may run over, as a share of its planned length (0.5 = up to half as long again; unset means on time). */
+  slip: z.number().min(0).max(3).optional(),
 });
 export type Phase = z.infer<typeof phaseSchema>;
 

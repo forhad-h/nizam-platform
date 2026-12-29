@@ -127,3 +127,16 @@
   font-size: 11px;
   color: var(--muted-foreground);
 }
+
+/* The decision briefing (Plan 12) prints on its own. */
+@media print {
+  body:has(> .briefing-root) > *:not(.briefing-root) {
+    display: none !important;
+  }
+  .briefing-root {
+    position: static !important;
+    overflow: visible !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}

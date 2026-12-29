@@ -1,9 +1,10 @@
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
+import { createTestIssuer as sharedTestIssuer } from "bayt-al-hikma/auth/testing";
+import { createLocalJWKSet, type JWK, type JWTPayload } from "jose";
 import { createTokenVerifier, type TokenVerifier } from "./verifier";
 
 /**
- * A stand-in for Keycloak in tests: signs access tokens shaped like the
- * demo realm's, with a key the matching verifier trusts.
+ * A stand-in for Keycloak in tests (the shared one from bayt-al-hikma),
+ * signing tokens shaped like the demo realm's, with Nizam's attributes.
  */
 export interface TestIssuer {
   issuer: string;
@@ -29,38 +30,28 @@ export interface TestTokenOptions {
 }
 
 export async function createTestIssuer(issuer = "http://keycloak.test/realms/nizam"): Promise<TestIssuer> {
-  const { privateKey, publicKey } = await generateKeyPair("RS256");
-  const jwk = { ...(await exportJWK(publicKey)), kid: "test-key", alg: "RS256", use: "sig" };
-  const jwks = createLocalJWKSet({ keys: [jwk] });
-
+  const shared = await sharedTestIssuer(issuer, ["nizam-collab", "nizam-api"]);
+  const jwks = createLocalJWKSet({ keys: shared.jwks.keys as JWK[] });
   return {
     issuer,
     verifier: (audience) => createTokenVerifier({ issuer, audience, jwks, clockToleranceSec: 0 }),
-    async token(opts = {}) {
-      const now = Math.floor(Date.now() / 1000);
-      const given = opts.givenName ?? "Amira";
-      const family = opts.familyName ?? "Haddad";
-      return new SignJWT({
-        typ: "Bearer",
-        azp: "nizam-web",
-        preferred_username: opts.username ?? "amira",
-        given_name: given,
-        family_name: family,
-        name: `${given} ${family}`,
+    token: (opts = {}) =>
+      shared.token({
+        sub: opts.sub ?? "user-amira",
+        username: opts.username ?? "amira",
+        givenName: opts.givenName ?? "Amira",
+        familyName: opts.familyName ?? "Haddad",
         email: `${opts.username ?? "amira"}@nizam.local`,
-        realm_access: { roles: opts.roles ?? ["operator"] },
-        ...(opts.clearance === null ? {} : { clearance: opts.clearance ?? "SECRET" }),
-        regions: opts.regions ?? ["*"],
-        need_to_know: opts.needToKnow ?? ["air", "maritime"],
-        ...opts.extra,
-      })
-        .setProtectedHeader({ alg: "RS256", kid: "test-key", typ: "JWT" })
-        .setIssuer(issuer)
-        .setSubject(opts.sub ?? "user-amira")
-        .setAudience(opts.audience ?? ["nizam-collab", "nizam-api"])
-        .setIssuedAt(now)
-        .setExpirationTime(now + (opts.ttlSec ?? 300))
-        .sign(privateKey);
-    },
+        roles: opts.roles ?? ["operator"],
+        ...(opts.audience ? { audience: opts.audience } : {}),
+        ...(opts.ttlSec !== undefined ? { ttlSec: opts.ttlSec } : {}),
+        extra: {
+          azp: "nizam-web",
+          ...(opts.clearance === null ? {} : { clearance: opts.clearance ?? "SECRET" }),
+          regions: opts.regions ?? ["*"],
+          need_to_know: opts.needToKnow ?? ["air", "maritime"],
+          ...opts.extra,
+        },
+      }),
   };
 }

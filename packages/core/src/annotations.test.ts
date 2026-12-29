@@ -3,6 +3,7 @@ import * as Y from "yjs";
 import {
   addAnnotation,
   annotationsToFeatureCollection,
+  displayPath,
   getAnnotationsMap,
   listAnnotations,
   normalizeRing,
@@ -90,5 +91,12 @@ describe("annotations", () => {
     expect(listAnnotations(alpha)[0]?.color).toBe("#3cb44b");
     removeAnnotation(alpha, a.id);
     expect(listAnnotations(bravo)).toHaveLength(0);
+  });
+});
+
+describe("drawing across the date line", () => {
+  it("draws a stored shape the short way round", () => {
+    expect(displayPath([[179, 10], [-179, 10], [-179, 12], [179, 12]])).toEqual([[179, 10], [181, 10], [181, 12], [179, 12]]);
+    expect(displayPath([[10, 0], [20, 0]])).toEqual([[10, 0], [20, 0]]);
   });
 });

@@ -3,6 +3,7 @@
 import {
   addAnnotation,
   annotationsToFeatureCollection,
+  displayPath,
   canEditAnnotation,
   highest,
   levelLabel,
@@ -32,6 +33,7 @@ import {
 } from "maplibre-gl";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { formatAltitude, formatHeading, formatSpeed } from "bayt-al-hikma/format";
+import { normalizeLon } from "bayt-al-hikma/geo";
 import { aircraftIcon, altitudeColor } from "@/lib/aircraft";
 import { DEFAULT_BOUNDS, OFFLINE_STYLE, WORKER_URL, apiUrl, mapStyle } from "@/lib/config";
 import { addVertex, canFinish, draftPreview, startDraft, undoVertex, type Draft } from "@/lib/draft";
@@ -349,7 +351,8 @@ function MapView({
     if (!target) return;
     addAnnotation(target, {
       kind: d.kind,
-      coordinates: d.vertices,
+      // Clicks on the next copy of the world give longitudes past ±180; shapes are stored in -180..180.
+      coordinates: d.vertices.map(([lon, lat]) => [normalizeLon(lon), lat] as LngLat),
       color: operator.color,
       createdBy: operator.name,
       createdById: operator.id,
@@ -491,7 +494,7 @@ function MapView({
     map.on("mousemove", (e: MapMouseEvent) => {
       const p: LngLat = [e.lngLat.lng, e.lngLat.lat];
       live.current.pointer = p;
-      live.current.collab.setCursor(p);
+      live.current.collab.setCursor([normalizeLon(p[0]), p[1]]);
       if (live.current.draft?.vertices.length) setData(map, "draft", draftPreview(live.current.draft, p));
     });
     map.getCanvas().addEventListener("mouseleave", () => {
@@ -624,8 +627,9 @@ function MapView({
     if (!a || !map) return;
     if (a.kind === "point") map.easeTo({ center: a.coordinates[0]! });
     else {
-      const lons = a.coordinates.map((c) => c[0]);
-      const lats = a.coordinates.map((c) => c[1]);
+      const path = displayPath(a.coordinates);
+      const lons = path.map((c) => c[0]);
+      const lats = path.map((c) => c[1]);
       map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 80, maxZoom: 10 });
     }
   }, []);

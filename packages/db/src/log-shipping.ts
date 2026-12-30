@@ -1,5 +1,5 @@
 import { telemetrySettingsFromEnv } from "bayt-al-hikma/telemetry";
-import { OtlpLogStream } from "bayt-al-hikma/telemetry-node";
+import { OtlpLogStream, startTelemetry, type RunningTelemetry } from "bayt-al-hikma/telemetry-node";
 import { Writable } from "node:stream";
 import type { AuditEntry } from "./audit-store";
 
@@ -52,4 +52,15 @@ export function shipLogs(serviceName: string, env: NodeJS.ProcessEnv = process.e
     close: () => new Promise((resolve) => otlp.end(() => resolve())),
     stats: () => ({ ...otlp.stats }),
   };
+}
+
+/**
+ * Traces and metrics to the shared monitoring setup (Plan 18), with the shared
+ * SDK start from bayt-al-hikma/telemetry-node: OTLP/HTTP to
+ * OTEL_EXPORTER_OTLP_ENDPOINT. Unset, nothing starts and the instruments the
+ * services declare stay no-ops. Call first thing in `main`.
+ */
+export function startTracing(serviceName: string, env: NodeJS.ProcessEnv = process.env): RunningTelemetry | null {
+  if (!env.OTEL_EXPORTER_OTLP_ENDPOINT) return null;
+  return startTelemetry(telemetrySettingsFromEnv(env, { serviceName, namespace: "nizam" }));
 }

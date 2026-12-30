@@ -56,6 +56,9 @@ importers:
       '@nizam/feeds':
         specifier: workspace:*
         version: link:../../packages/feeds
+      '@opentelemetry/api':
+        specifier: ~1.10.0
+        version: 1.10.0
       bayt-al-hikma:
         specifier: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.19.0/bayt-al-hikma-0.19.0.tgz
         version: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.19.0/bayt-al-hikma-0.19.0.tgz(@opentelemetry/context-async-hooks@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-metrics-otlp-http@0.303.0(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.303.0(@opentelemetry/api@1.10.0))(@opentelemetry/resources@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.2.0(@opentelemetry/api@1.10.0))(jose@6.3.1)
@@ -86,6 +89,12 @@ importers:
       '@nizam/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@opentelemetry/api':
+        specifier: ~1.10.0
+        version: 1.10.0
+      bayt-al-hikma:
+        specifier: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.19.0/bayt-al-hikma-0.19.0.tgz
+        version: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.19.0/bayt-al-hikma-0.19.0.tgz(@opentelemetry/context-async-hooks@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-metrics-otlp-http@0.303.0(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.303.0(@opentelemetry/api@1.10.0))(@opentelemetry/resources@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.2.0(@opentelemetry/api@1.10.0))(jose@6.3.1)
       yjs:
         specifier: ^13.6.33
         version: 13.6.33
@@ -2297,7 +2306,7 @@ packages:
     hasBin: true
 
   bayt-al-hikma@https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.19.0/bayt-al-hikma-0.19.0.tgz:
-    resolution: {integrity: sha512-yrLh9P0Om9/69YZ0ZSQcxU5uV8zJ7zgoPdJTY+8sMvJUv40v4Md00Nf0tS1CHzJpy2mLdAzi0Mh5KtalmfK+Zw==, tarball: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.19.0/bayt-al-hikma-0.19.0.tgz}
+    resolution: {tarball: https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.19.0/bayt-al-hikma-0.19.0.tgz}
     version: 0.19.0
     engines: {node: '>=22.12.0'}
     peerDependencies:

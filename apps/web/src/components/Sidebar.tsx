@@ -41,6 +41,7 @@ import { AnalysisPanel } from "./AnalysisPanel";
 import { BundlePanel } from "./BundlePanel";
 import { CoaPanel } from "./CoaPanel";
 import { ReviewPanel } from "./ReviewPanel";
+import { LOCALE_NAMES, LOCALES, useI18n, type Locale } from "@/lib/i18n";
 
 export type Mode = "select" | AnnotationKind;
 
@@ -167,7 +168,7 @@ function LabelEditor(props: {
   const save = () => label.trim() !== props.label && props.onLabel(label.trim());
   return (
     <form
-      className="mt-1.5 ml-4 grid gap-1.5"
+      className="mt-1.5 ms-4 grid gap-1.5"
       onSubmit={(e) => {
         e.preventDefault();
         save();
@@ -233,7 +234,7 @@ function AnnotationRow(props: {
         <span className="flex-1 truncate">{a.label || `Untitled ${KIND_LABEL[a.kind].toLowerCase()}`}</span>
         <span className="text-muted-foreground text-xs">{a.role === "geofence" ? "Geofence" : KIND_LABEL[a.kind]}</span>
       </button>
-      <div className="text-muted-foreground flex flex-wrap gap-1.5 pl-4 text-xs">
+      <div className="text-muted-foreground flex flex-wrap gap-1.5 ps-4 text-xs">
         by {a.createdBy}
         {props.selectedBy.map((op) => (
           <span key={op.id} className="rounded border px-1 text-[11px]" style={{ borderColor: op.color, color: op.color }}>
@@ -256,7 +257,7 @@ function AnnotationRow(props: {
             onDelete={props.onDelete}
           />
         ) : (
-          <p className="text-muted-foreground mt-1 pl-4 text-xs" data-testid="not-editable">
+          <p className="text-muted-foreground mt-1 ps-4 text-xs" data-testid="not-editable">
             Only {a.createdBy} or a supervisor can change this.
           </p>
         ))}
@@ -355,7 +356,7 @@ function ReplayControls({ replay }: { replay: Replay }) {
             </option>
           ))}
         </select>
-        <Button type="button" size="xs" variant="outline" className="ml-auto" onClick={replay.stop} data-testid="replay-stop">
+        <Button type="button" size="xs" variant="outline" className="ms-auto" onClick={replay.stop} data-testid="replay-stop">
           Back to live
         </Button>
       </div>
@@ -373,13 +374,14 @@ function ReplayControls({ replay }: { replay: Replay }) {
  * air picture only with a need-to-know for it).
  */
 export function Sidebar(props: SidebarProps) {
+  const { t, locale, setLocale } = useI18n();
   const { collab, feed, operator, draft, access, me, room } = props;
   const now = useNow(1000);
   const panels = panelsFor({ access, scope: feed.scope });
 
   const status = feed.status;
   const aircraft = feed.snapshot?.tracks.length ?? 0;
-  const linkState = collab.status === "connected" ? (collab.synced ? "Live" : "Syncing") : collab.status === "connecting" ? "Connecting" : "Offline";
+  const linkState = t(collab.status === "connected" ? (collab.synced ? "link.live" : "link.syncing") : collab.status === "connecting" ? "link.connecting" : "link.offline");
   const airRegions = [...new Set(feed.scope.filter((s) => s.endsWith(":air")).map((s) => s.split(":")[0]!))];
   const withheld = feed.snapshot?.tracks.filter((t) => t.redacted?.length).length ?? 0;
   const level = roomLevel(room.classification);
@@ -387,7 +389,7 @@ export function Sidebar(props: SidebarProps) {
 
   const sections: Record<PanelId, () => ReactNode> = {
     operators: () => (
-      <Section title={`Operators (${collab.peers.length + 1})`} key="operators">
+      <Section title={t("section.operators", { count: collab.peers.length + 1 })} key="operators">
         <ul className="space-y-1" data-testid="operators">
           <li className="flex items-center gap-2">
             <Dot color={operator.color} />
@@ -404,7 +406,7 @@ export function Sidebar(props: SidebarProps) {
       </Section>
     ),
     draw: () => (
-      <Section title="Draw" key="draw">
+      <Section title={t("section.draw")} key="draw">
         <div className="flex flex-wrap gap-1.5" role="toolbar" aria-label="Drawing tools">
           {TOOLS.map((t) => (
             <Button
@@ -441,7 +443,7 @@ export function Sidebar(props: SidebarProps) {
       </Section>
     ),
     annotations: () => (
-      <Section title={`Annotations (${collab.annotations.length})`} key="annotations" className="flex-1">
+      <Section title={t("section.annotations", { count: collab.annotations.length })} key="annotations" className="flex-1">
         {collab.annotations.length === 0 ? (
           <p className="text-muted-foreground text-xs">{access.draw ? "Nothing drawn yet. Pick a tool and click on the map." : "Nothing drawn yet."}</p>
         ) : (
@@ -466,7 +468,7 @@ export function Sidebar(props: SidebarProps) {
       </Section>
     ),
     coas: () => (
-      <Section title={`Courses of action (${props.coas.coas.length})`} key="coas">
+      <Section title={t("section.coas", { count: props.coas.coas.length })} key="coas">
         <CoaPanel
           doc={collab.doc}
           coas={props.coas}
@@ -479,12 +481,12 @@ export function Sidebar(props: SidebarProps) {
       </Section>
     ),
     compare: () => (
-      <Section title="Compare plans" key="compare">
+      <Section title={t("section.compare")} key="compare">
         <AnalysisPanel doc={collab.doc} coas={props.coas} analysis={props.analysis} access={access} me={{ sub: me.sub, name: operator.name }} room={room.name} roomLevel={level} />
       </Section>
     ),
     reviews: () => (
-      <Section title={`After-action reviews (${props.reviews.reviews.length})`} key="reviews">
+      <Section title={t("section.reviews", { count: props.reviews.reviews.length })} key="reviews">
         <ReviewPanel
           doc={collab.doc}
           reviews={props.reviews}
@@ -497,7 +499,7 @@ export function Sidebar(props: SidebarProps) {
       </Section>
     ),
     supervision: () => (
-      <Section title="Supervision" key="supervision">
+      <Section title={t("section.supervision")} key="supervision">
         <div className="space-y-2" data-testid="supervision">
           <p className="text-muted-foreground text-xs">You can change or remove anyone&apos;s annotations in this room.</p>
           <Button
@@ -518,7 +520,7 @@ export function Sidebar(props: SidebarProps) {
       </Section>
     ),
     air: () => (
-      <Section title="Air picture" key="air">
+      <Section title={t("section.air")} key="air">
         <label className="flex items-center gap-2">
           <input type="checkbox" className="accent-primary" checked={props.showAircraft} onChange={(e) => props.onToggleAircraft(e.target.checked)} />
           <span>
@@ -548,7 +550,7 @@ export function Sidebar(props: SidebarProps) {
       </Section>
     ),
     alerts: () => (
-      <Section title={`Alerts (${feed.alerts.length + feed.anomalies.length})`} key="alerts">
+      <Section title={t("section.alerts", { count: feed.alerts.length + feed.anomalies.length })} key="alerts">
         {feed.alerts.length === 0 ? (
           <p className="text-muted-foreground text-xs">No geofence alerts. Make an area a geofence to watch it.</p>
         ) : (
@@ -594,7 +596,7 @@ export function Sidebar(props: SidebarProps) {
     hazards: () => {
       const quakes = feed.quakes;
       return (
-        <Section title="Hazards" key="hazards">
+        <Section title={t("section.hazards")} key="hazards">
           <label className="flex items-center gap-2">
             <input type="checkbox" className="accent-primary" checked={props.showQuakes} onChange={(e) => props.onToggleQuakes(e.target.checked)} />
             <span>
@@ -612,12 +614,12 @@ export function Sidebar(props: SidebarProps) {
   };
 
   return (
-    <aside className="bg-card flex min-h-0 flex-col overflow-y-auto border-r" data-testid="sidebar">
+    <aside className="bg-card flex min-h-0 flex-col overflow-y-auto border-e" data-testid="sidebar">
       {/* Marked with the highest classification of what's on screen. */}
       <ClassificationBanner level={props.onScreen} />
       <header className="border-b px-4 py-3">
         <h1 className="mb-1.5 text-lg font-semibold tracking-wide">
-          Nizam <span className="text-muted-foreground text-xs font-normal">operational map</span>
+          {t("app.name")} <span className="text-muted-foreground text-xs font-normal">{t("app.tagline")}</span>
         </h1>
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant={collab.synced ? "success" : "warning"} data-testid="collab-status">
@@ -627,13 +629,13 @@ export function Sidebar(props: SidebarProps) {
         </div>
         {props.offline ? (
           <p className="mt-1 text-[11px] font-medium text-amber-600" data-testid="offline-start">
-            No network: working from what this device kept. Live aircraft, alerts and plan decisions come back with the connection.
+            {t("offline.start")}
           </p>
         ) : null}
         {!collab.synced && collab.status !== "connected" && (collab.localLoaded || collab.unsynced > 0) ? (
           <p className="text-muted-foreground mt-1 text-[11px]" data-testid="offline-note">
-            Showing the map as kept on this device.
-            {collab.unsynced > 0 ? ` ${collab.unsynced} ${collab.unsynced === 1 ? "edit waits" : "edits wait"} here and will be sent when the connection is back.` : " Edits you make are kept here and sent when the connection is back."}
+            {t("offline.copy")}{" "}
+            {collab.unsynced === 0 ? t("offline.edits.none") : collab.unsynced === 1 ? t("offline.edits.one") : t("offline.edits.many", { count: collab.unsynced })}
           </p>
         ) : null}
         <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -642,7 +644,7 @@ export function Sidebar(props: SidebarProps) {
             {accessLabel(access)}
           </Badge>
           <Badge variant="secondary" data-testid="room-classification" title="The room's classification">
-            room {classificationLabel(room.classification)}
+            {t("room.classification", { level: classificationLabel(room.classification) })}
           </Badge>
           {room.region ? <Badge variant="secondary">{regionLabel(room.region)}</Badge> : null}
           {room.compartments?.map((c) => (
@@ -663,8 +665,21 @@ export function Sidebar(props: SidebarProps) {
           <div className="flex shrink-0 flex-col items-end gap-1">
             <Button type="button" size="xs" variant="secondary" onClick={props.onSignOut}>
               <LogOut />
-              Sign out
+              {t("signout")}
             </Button>
+            <select
+              className="border-input bg-background h-6 rounded border px-1 text-[11px]"
+              value={locale}
+              aria-label={t("language")}
+              data-testid="language"
+              onChange={(e) => setLocale(e.target.value as Locale)}
+            >
+              {LOCALES.map((l) => (
+                <option key={l} value={l} lang={l}>
+                  {LOCALE_NAMES[l]}
+                </option>
+              ))}
+            </select>
             {me.mayReadAudit ? (
               <Button asChild size="xs" variant="outline">
                 <a href={`/audit?room=${encodeURIComponent(room.name)}`} data-testid="audit-link">

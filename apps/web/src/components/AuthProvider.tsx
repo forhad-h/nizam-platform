@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, u
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { browserAuth, currentPath } from "@/lib/auth";
+import { useI18n } from "@/lib/i18n";
 import { forgetLocalCopies, keepValue, keptValue } from "@/lib/localCopy";
 import { Loading, NoticeCard } from "./Screen";
 
@@ -90,20 +91,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 export function RequireOperator({ children }: { children: ReactNode }) {
   const { status, signIn } = useAuth();
   const [busy, setBusy] = useState(false);
-  if (status === "loading") return <Loading>Checking your session…</Loading>;
+  const { t } = useI18n();
+  if (status === "loading") return <Loading>{t("session.checking")}</Loading>;
   if (status === "signed-in" || status === "offline") return <>{children}</>;
   return (
     <NoticeCard
       title={
         <>
-          Nizam <span className="text-muted-foreground text-sm font-normal">operational map</span>
+          {t("app.name")} <span className="text-muted-foreground text-sm font-normal">{t("app.tagline")}</span>
         </>
       }
       description={
         status === "expired" ? (
-          <span role="alert">Your session has ended. Sign in again to rejoin the map.</span>
+          <span role="alert">{t("signin.expired")}</span>
         ) : (
-          "Sign in with your operator account to join the shared map."
+          t("signin.prompt")
         )
       }
     >
@@ -115,7 +117,7 @@ export function RequireOperator({ children }: { children: ReactNode }) {
           signIn().catch(() => setBusy(false));
         }}
       >
-        {busy ? "Redirecting…" : "Sign in"}
+        {busy ? t("signin.redirecting") : t("signin.button")}
       </Button>
     </NoticeCard>
   );

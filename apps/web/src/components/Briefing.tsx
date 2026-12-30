@@ -109,7 +109,7 @@ export function Briefing({ coas, analysis, room, roomLevel, by, onClose }: Brief
               <h2 className="font-semibold">{p.title || "Untitled plan"}</h2>
               {p.summary ? <p className="whitespace-pre-wrap">{p.summary}</p> : <p className="text-muted-foreground">No summary written.</p>}
               {p.phases.length > 0 ? (
-                <ol className="list-decimal space-y-0.5 pl-5 text-xs">
+                <ol className="list-decimal space-y-0.5 ps-5 text-xs">
                   {p.phases.map((ph) => (
                     <li key={ph.id}>
                       {ph.name}: {new Date(ph.start).toLocaleString()} to {new Date(ph.end).toLocaleString()}

@@ -156,7 +156,7 @@ function ReviewEditor(props: ReviewPanelProps & { review: Review; setMessage: (m
             type="button"
             size="xs"
             variant="ghost"
-            className="text-destructive ml-auto"
+            className="text-destructive ms-auto"
             onClick={() => {
               if (window.confirm(`Delete the review "${review.title}" for everyone?`)) {
                 removeReview(doc, review.id);

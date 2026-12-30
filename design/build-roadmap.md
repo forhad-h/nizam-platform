@@ -107,5 +107,6 @@ Still to do: the AI-drafted AAR, which needs a model API key from Forhad.
 **⬜ 17. 3D and GPU layers**
 Cesium 3D view and deck.gl layers (heatmaps, hexbins, paths) for dense pictures.
 
-**⬜ 18. Production readiness**
+**🟡 18. Production readiness** (tracing, metrics and logs done)
 OpenTelemetry tracing, metrics and logs (Grafana, Tempo, Loki); k6 load tests (1,000 concurrent operators); Helm charts, ArgoCD, multi-region active-active with Redis-backed Hocuspocus scaling; chaos drills; WCAG 2.1 AA audit; i18n including RTL; ADRs.
+Done: tracing, metrics and logs go to the shared monitoring setup every platform uses (bayt-al-hikma's OpenTelemetry Collector and OpenObserve, in place of Grafana, Tempo and Loki; the Collector keeps the backend swappable). With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the API and collab server start the shared SDK (`startTracing` in `@nizam/db/log-shipping`, on `bayt-al-hikma/telemetry-node`): the API makes a SERVER span per request named by method and route (never the query), continuing a caller's `traceparent`, records `http.server.request.duration` and the open live streams; the collab server makes a span for each map opened and records open connections, maps opened or refused and changes put back. Logs and audit entries as in Plan 15. `pnpm obs:dashboards` imports the **Nizam overview** dashboard (`infra/observability/dashboards`): requests per minute, slowest routes, server errors, refused actions, open connections and streams. A Fastify server-span hook would suit bayt-al-hikma if another platform needs one.

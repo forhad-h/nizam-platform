@@ -3,7 +3,7 @@ import { cerbosUrlFromEnv, createCerbosAuthorizer } from "@nizam/authz";
 import { AuditLog, coaDecisionsBetween, coaHistory, coaStatuses, createPool, eventsBetween, recordEvent, decideCoa, documentStateAt, historySpan, importTrackReports, loadDocumentState, reportsBetween, listGeofences, migrate, pictureAt, readAudit, trackHistory, verifyAuditLog } from "@nizam/db";
 import { FeedPoller, TrackPoller } from "@nizam/feeds";
 import { listAnnotations, listCoas, type Track } from "@nizam/core";
-import { shipLogs } from "@nizam/db/log-shipping";
+import { shipLogs, startTracing } from "@nizam/db/log-shipping";
 import { generateSigningKeyPair } from "bayt-al-hikma/signing";
 import * as Y from "yjs";
 import { buildApi } from "./app";
@@ -18,6 +18,9 @@ try {
 } catch {
   // No .env file: defaults apply.
 }
+
+// Traces and metrics to the shared monitoring setup (Plan 18), when OTEL_EXPORTER_OTLP_ENDPOINT is set.
+const telemetry = startTracing("nizam-api");
 
 const config = loadConfig();
 const poller = new TrackPoller({
@@ -151,6 +154,7 @@ const shutdown = async () => {
   await app.close();
   await auditLog.flush();
   await logs?.close();
+  await telemetry?.shutdown();
   await pool.end();
   process.exit(0);
 };

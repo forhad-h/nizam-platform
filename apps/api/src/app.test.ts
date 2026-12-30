@@ -466,6 +466,12 @@ describe("api authorization", async () => {
 
   it("exports a signed bundle of a room for supervisors, and checks bundles carried in", async () => {
     const keys = await generateSigningKeyPair();
+    const aircraft = (id: string, extra: Partial<Track> = {}): Track => ({
+      id, source: "opensky", callsign: id.toUpperCase(), country: null, lon: 120.5, lat: 24.5, altitudeM: 9000, velocityMps: 200,
+      headingDeg: 90, verticalRateMps: 0, onGround: false, lastContact: 1_000, ...extra,
+    });
+    const history = [aircraft("plain"), aircraft("cui", { fieldLabels: { callsign: "CUI" } })];
+    const imported: Track[] = [];
     const stateOf = (label: string) => {
       const d = new Y.Doc();
       d.getMap("annotations").set(label, { label });
@@ -487,6 +493,11 @@ describe("api authorization", async () => {
         ...keys,
         trusted: new Map([["north", keys.publicKey]]),
         load: async (doc) => (doc === "map-default" ? stateOf("open") : doc === "map-default.secret" ? stateOf("hidden") : null),
+        reportsBetween: async () => ({ reports: history, truncated: false }),
+        importReports: async (r) => {
+          imported.push(...r);
+          return r.length;
+        },
       },
     });
     cleanups.push(() => poller.stop(), () => app.close());
@@ -513,6 +524,23 @@ describe("api authorization", async () => {
     expect(changed.statusCode).toBe(422);
     expect(changed.json()).toMatchObject({ ok: false, reason: expect.stringContaining("changed after") });
     expect((await app.inject({ url: "/api/bundles/key", headers: await as() })).json()).toEqual({ origin: "north", publicKey: keys.publicKey });
+
+    // With aircraft history: as the exporter may see it, marked with it.
+    expect((await app.inject({ url: "/api/rooms/default/bundle?hours=99", headers: await supervisor("SECRET") })).statusCode).toBe(400);
+    const lowHistory = (await app.inject({ url: "/api/rooms/default/bundle?hours=1", headers: await supervisor("UNCLASSIFIED") })).json() as Record<string, unknown> & {
+      classification: string;
+      tracks: { reports: Track[] };
+    };
+    expect(lowHistory.classification).toBe("UNCLASSIFIED");
+    expect(lowHistory.tracks.reports.map((t) => t.callsign)).toEqual(["PLAIN", null]);
+    const withHistory = (await app.inject({ url: "/api/rooms/default/bundle?hours=1", headers: await supervisor("SECRET") })).json() as Record<string, unknown>;
+    expect((await verify(withHistory)).json()).toMatchObject({ ok: true, tracks: { count: 2, truncated: false } });
+    const importAs = async (headers: Record<string, string>, payload: Record<string, unknown>) =>
+      app.inject({ method: "POST", url: "/api/bundles/import-tracks?room=default", headers, payload });
+    expect((await importAs(await as({ clearance: "SECRET" }), withHistory)).statusCode).toBe(403);
+    expect((await importAs(await supervisor("SECRET"), { ...withHistory, exportedBy: "x" })).statusCode).toBe(422);
+    expect((await importAs(await supervisor("SECRET"), withHistory)).json()).toEqual({ ok: true, added: 2, of: 2 });
+    expect(imported.map((t) => t.id)).toEqual(["plain", "cui"]);
   });
 
   it("replays a room's map with only the layers the operator may open", async () => {

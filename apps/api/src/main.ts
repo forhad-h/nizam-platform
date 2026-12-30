@@ -1,8 +1,8 @@
 import { AUDIENCES, createTokenVerifier, issuerFromEnv } from "@nizam/auth";
 import { cerbosUrlFromEnv, createCerbosAuthorizer } from "@nizam/authz";
-import { AuditLog, coaDecisionsBetween, coaHistory, coaStatuses, createPool, eventsBetween, recordEvent, decideCoa, documentStateAt, historySpan, loadDocumentState, listGeofences, migrate, pictureAt, readAudit, trackHistory, verifyAuditLog } from "@nizam/db";
+import { AuditLog, coaDecisionsBetween, coaHistory, coaStatuses, createPool, eventsBetween, recordEvent, decideCoa, documentStateAt, historySpan, importTrackReports, loadDocumentState, reportsBetween, listGeofences, migrate, pictureAt, readAudit, trackHistory, verifyAuditLog } from "@nizam/db";
 import { FeedPoller, TrackPoller } from "@nizam/feeds";
-import { listAnnotations, listCoas } from "@nizam/core";
+import { listAnnotations, listCoas, type Track } from "@nizam/core";
 import { generateSigningKeyPair } from "bayt-al-hikma/signing";
 import * as Y from "yjs";
 import { buildApi } from "./app";
@@ -113,6 +113,9 @@ const app = await buildApi({
     ...bundleKeys,
     trusted: trustedBundles,
     load: (document: string) => loadDocumentState(pool, document),
+    ...(config.historyHours > 0
+      ? { reportsBetween: (from: number, to: number) => reportsBetween(pool, from, to), importReports: (r: readonly Track[]) => importTrackReports(pool, r) }
+      : {}),
   },
   coas: {
     statuses: (doc) => coaStatuses(pool, doc),

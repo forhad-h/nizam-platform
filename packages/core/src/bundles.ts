@@ -2,6 +2,7 @@ import { canonicalJson } from "bayt-al-hikma/audit";
 import { importSigningKey, importVerifyKey, SIGNATURE_PREFIX } from "bayt-al-hikma/signing";
 import { z } from "zod";
 import { levelSchema } from "./classification";
+import { trackSchema } from "./tracks";
 
 /**
  * Air-gap transfer (Plan 14): a room's map documents written to a file that
@@ -33,6 +34,16 @@ export const bundleBodySchema = z.object({
   exportedAt: z.number(),
   exportedBy: z.string().max(200),
   documents: z.array(bundleDocumentSchema).min(1).max(20),
+  /** Recorded aircraft reports for a period, as the exporter was cleared to see them; absent when none were asked for. */
+  tracks: z
+    .object({
+      from: z.number(),
+      to: z.number(),
+      reports: z.array(trackSchema).max(100_000),
+      /** Whether older reports in the period were left out to keep the file small. */
+      truncated: z.boolean(),
+    })
+    .optional(),
   /** The signing key's public half (raw Ed25519, base64). */
   signer: z.string().min(1).max(100),
 });

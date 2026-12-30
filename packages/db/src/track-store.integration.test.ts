@@ -2,7 +2,7 @@ import type { Track } from "@nizam/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrate } from "./migrate";
 import { createPool, type Pool } from "./pool";
-import { historySpan, pictureAt, pruneTrackHistory, recordTracks, trackHistory } from "./track-store";
+import { historySpan, importTrackReports, pictureAt, pruneTrackHistory, recordTracks, reportsBetween, trackHistory } from "./track-store";
 
 /** The track store against a real Postgres/PostGIS. Runs when DATABASE_URL is set. */
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -89,5 +89,29 @@ describe.skipIf(!DATABASE_URL)("track store (Postgres)", () => {
     expect(await pruneTrackHistory(pool, Date.now() - 86_400_000)).toBeGreaterThanOrEqual(1);
     const { rows } = await pool.query("SELECT 1 FROM tracks WHERE track_number = $1", [`${source}:old`]);
     expect(rows).toHaveLength(0);
+  });
+
+  it("hands out a period's reports and takes reports carried in without moving a track back", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    await recordTracks(pool, [track("c3", now - 5, 122)]);
+    // An older report of c3 and a new track arrive in a bundle, twice.
+    const carried = [track("c3", now - 300, 119), track("d4", now - 300, 118)];
+    expect(await importTrackReports(pool, carried)).toBe(2);
+    expect(await importTrackReports(pool, carried)).toBe(0);
+    const { rows } = await pool.query<{ track_number: string; lon: number }>(
+      `SELECT track_number, ST_X(position) AS lon FROM tracks WHERE track_number = ANY($1) ORDER BY track_number`,
+      [[`${source}:c3`, `${source}:d4`]],
+    );
+    expect(rows).toEqual([
+      { track_number: `${source}:c3`, lon: 122 },
+      { track_number: `${source}:d4`, lon: 118 },
+    ]);
+    expect((await trackHistory(pool, `${source}:c3`, (now - 600) * 1000)).map((t) => t.lon)).toEqual([119, 122]);
+
+    const period = await reportsBetween(pool, (now - 301) * 1000, (now - 299) * 1000);
+    expect(period.reports.filter((t) => t.source === source).map((t) => t.id).sort()).toEqual(["c3", "d4"]);
+    const capped = await reportsBetween(pool, (now - 400) * 1000, now * 1000, 1);
+    expect(capped.reports).toHaveLength(1);
+    expect(capped.truncated).toBe(true);
   });
 });

@@ -9,6 +9,7 @@ import type { Bundles } from "@/lib/useBundles";
 export function BundlePanel({ bundles }: { bundles: Bundles }) {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [hours, setHours] = useState(1);
   const file = useRef<HTMLInputElement>(null);
   const s = bundles.checked?.summary;
 
@@ -26,8 +27,16 @@ export function BundlePanel({ bundles }: { bundles: Bundles }) {
     <div className="space-y-1.5 border-t pt-2" data-testid="bundles">
       <div className="text-muted-foreground text-xs font-medium">Air-gap transfer</div>
       <p className="text-muted-foreground text-[11px]">A bundle is signed by this site and holds this room&apos;s map and the classified layers you may open. Handle the file at its marking.</p>
+      <label className="text-muted-foreground flex items-center gap-1 text-[11px]">
+        Aircraft history
+        <select className="border-input bg-background h-6 rounded border px-0.5" value={hours} aria-label="Aircraft history to include" onChange={(e) => setHours(Number(e.target.value))}>
+          <option value={0}>none</option>
+          <option value={1}>last hour</option>
+          <option value={6}>last 6 hours</option>
+        </select>
+      </label>
       <div className="flex flex-wrap gap-1">
-        <Button type="button" size="xs" variant="outline" disabled={busy} onClick={() => void run(bundles.exportRoom)}>
+        <Button type="button" size="xs" variant="outline" disabled={busy} onClick={() => void run(() => bundles.exportRoom(hours))}>
           <Download />
           Export this room
         </Button>
@@ -53,9 +62,15 @@ export function BundlePanel({ bundles }: { bundles: Bundles }) {
           <p>
             Signed by <strong>{s.signedBy}</strong>: room {s.room}, exported by {s.exportedBy} on {new Date(s.exportedAt).toLocaleString()}, marked <strong>{s.classification}</strong>.
           </p>
-          <p className="text-muted-foreground">Holds: {s.documents.map((d) => d.level).join(", ")}. Shapes you merge count as yours here.</p>
+          <p className="text-muted-foreground">
+            Holds: {s.documents.map((d) => d.level).join(", ")} map{s.documents.length > 1 ? "s" : ""}
+            {s.tracks
+              ? `, and ${s.tracks.count.toLocaleString("en")} aircraft reports from ${new Date(s.tracks.from).toLocaleString()} to ${new Date(s.tracks.to).toLocaleString()}${s.tracks.truncated ? " (the oldest were left out)" : ""}`
+              : ""}
+            . Shapes you merge count as yours here.
+          </p>
           <div className="flex gap-1">
-            <Button type="button" size="xs" onClick={() => setMessage(bundles.merge())}>
+            <Button type="button" size="xs" disabled={busy} onClick={() => void run(bundles.merge)}>
               Merge into this room
             </Button>
             <Button type="button" size="xs" variant="ghost" onClick={bundles.clear}>

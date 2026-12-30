@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 
 const roomUrl = () => `/?room=e2e-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -683,4 +684,30 @@ test("the app starts with no network from what the device kept, and edits made t
     await expect(live).toBeVisible({ timeout: 45_000 });
   }
   await expect(other.getByText("Drawn offline")).toBeVisible({ timeout: 15_000 });
+});
+
+/** WCAG 2.1 A and AA, the rules axe can check automatically (Plan 18); each screen reports all it finds. */
+async function checkAccessibility(page: Page, screen: string) {
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const found = results.violations.map(
+    (v) => `${v.id} (${v.impact ?? "?"}): ${v.help} at ${v.nodes.slice(0, 6).map((n) => n.target.join(" ")).join(" | ")}`,
+  );
+  console.log(`[a11y] ${screen}: ${found.length ? `\n  ${found.join("\n  ")}` : "no violations"}`);
+  expect.soft(found, `accessibility problems on ${screen}`).toEqual([]);
+}
+
+test("the sign-in screen, the map and the audit log pass the automated WCAG 2.1 AA checks", async ({ browser }) => {
+  const url = roomUrl();
+  const page = await openPage(browser);
+  await page.goto(url);
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await checkAccessibility(page, "the sign-in screen");
+
+  await signIn(page, url, "amira");
+  await page.getByRole("button", { name: "New plan" }).click();
+  await checkAccessibility(page, "the map with a plan open");
+
+  await page.getByTestId("audit-link").click();
+  await expect(page.getByRole("heading", { name: "Audit log" })).toBeVisible();
+  await checkAccessibility(page, "the audit log");
 });

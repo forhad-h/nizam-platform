@@ -2,13 +2,15 @@
 
 import { operatorFor, type Operator } from "@nizam/core";
 import type { SessionState } from "bayt-al-hikma/auth-browser";
-import { createContext, useCallback, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { browserAuth, currentPath } from "@/lib/auth";
-import { forgetLocalCopies } from "@/lib/localCopy";
+import { forgetLocalCopies, keepValue, keptValue } from "@/lib/localCopy";
 import { Loading, NoticeCard } from "./Screen";
 
-export type AuthStatus = SessionState["status"];
+/** "offline": no network to renew the session, so the app works from this device's copies as the last operator signed in here (Plan 13). */
+export type AuthStatus = SessionState["status"] | "offline";
 
 export interface Auth {
   status: AuthStatus;
@@ -36,10 +38,30 @@ export function useAuth(): Auth {
 
 const LOADING: SessionState = { status: "loading", user: null };
 const subscribe = (onChange: () => void) => browserAuth().subscribe(onChange);
+const subscribeOnline = (onChange: () => void) => {
+  window.addEventListener("online", onChange);
+  window.addEventListener("offline", onChange);
+  return () => {
+    window.removeEventListener("online", onChange);
+    window.removeEventListener("offline", onChange);
+  };
+};
+const lastOperatorSchema = z.object({ sub: z.string(), name: z.string(), username: z.string() });
+const LAST_OPERATOR = "last-operator";
 
 /** The operator's sign-in session (bayt-al-hikma/auth-browser), for React. */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const session = useSyncExternalStore(subscribe, () => browserAuth().state, () => LOADING);
+  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
+  // Who was signed in here, kept (without tokens) so the app can still open this device's copies offline.
+  useEffect(() => {
+    if (session.status === "signed-in" && session.user) keepValue(LAST_OPERATOR, { sub: session.user.sub, name: session.user.name, username: session.user.username });
+  }, [session]);
+  const offlineAs = useMemo(() => {
+    if (online || (session.status !== "expired" && session.status !== "signed-out")) return null;
+    const parsed = lastOperatorSchema.safeParse(keptValue(LAST_OPERATOR));
+    return parsed.success ? parsed.data : null;
+  }, [online, session.status]);
 
   const getAccessToken = useCallback(() => browserAuth().getAccessToken(), []);
   const onTokenRenewed = useCallback((listener: () => void) => browserAuth().onTokenRenewed(listener), []);
@@ -50,7 +72,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await browserAuth().signOut();
   }, []);
 
-  const { status, user } = session;
+  const status: AuthStatus = offlineAs ? "offline" : session.status;
+  const user = offlineAs ?? session.user;
   const sub = user?.sub;
   const name = user?.name;
   const operator = useMemo(() => (sub && name ? operatorFor({ sub, name }) : null), [sub, name]);
@@ -68,7 +91,7 @@ export function RequireOperator({ children }: { children: ReactNode }) {
   const { status, signIn } = useAuth();
   const [busy, setBusy] = useState(false);
   if (status === "loading") return <Loading>Checking your session…</Loading>;
-  if (status === "signed-in") return <>{children}</>;
+  if (status === "signed-in" || status === "offline") return <>{children}</>;
   return (
     <NoticeCard
       title={

@@ -98,6 +98,8 @@ interface SidebarProps {
   coas: Coas;
   /** Scores and wargames of the room's plans (Plan 12). */
   analysis: Analysis;
+  /** No network: the room's details and sign-in come from what this device kept (Plan 13). */
+  offline?: boolean;
   /** Air-gap export and import (Plan 14), for supervisors. */
   bundles: Bundles;
   /** The room's after-action reviews (Plan 16). */
@@ -623,6 +625,11 @@ export function Sidebar(props: SidebarProps) {
           </Badge>
           <RoomSwitcher room={room} rooms={props.rooms} />
         </div>
+        {props.offline ? (
+          <p className="mt-1 text-[11px] font-medium text-amber-600" data-testid="offline-start">
+            No network: working from what this device kept. Live aircraft, alerts and plan decisions come back with the connection.
+          </p>
+        ) : null}
         {!collab.synced && collab.status !== "connected" && (collab.localLoaded || collab.unsynced > 0) ? (
           <p className="text-muted-foreground mt-1 text-[11px]" data-testid="offline-note">
             Showing the map as kept on this device.

@@ -639,3 +639,48 @@ test("a supervisor carries a room across an air gap in a signed bundle", async (
   await page.getByLabel("Bundle file").setInputFiles({ name: "changed.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(tampered)) });
   await expect(page.getByTestId("bundle-message")).toContainText("changed after it was signed");
 });
+
+test("the app starts with no network from what the device kept, and edits made then reach the others later", async ({ browser }) => {
+  const url = roomUrl();
+  const page = await openPage(browser);
+  const other = await openPage(browser);
+  await Promise.all([signIn(page, url, "bilal"), signIn(other, url, "amira")]);
+  await page.keyboard.press("p");
+  await clickMap(page, 0.4, 0.5);
+  await page.keyboard.press("Escape");
+  await page.getByText("Untitled point").click();
+  await page.getByLabel("Label").fill("Kept for offline");
+  await page.getByLabel("Label").press("Enter");
+  await expect(other.getByText("Kept for offline")).toBeVisible();
+  // The service worker is in charge and has the page and its files.
+  await expect
+    .poll(() => page.evaluate(async () => !!navigator.serviceWorker.controller && !!(await caches.match("/")) && (await (await caches.open("nizam-app-v1")).keys()).length > 5), {
+      timeout: 30_000,
+    })
+    .toBe(true);
+
+  // No network at all, then a reload: the page, the room and the map come from the device.
+  await page.context().setOffline(true);
+  await page.reload();
+  await expect(page.getByTestId("offline-start")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Kept for offline")).toBeVisible();
+
+  await page.keyboard.press("p");
+  await clickMap(page, 0.6, 0.5);
+  await page.keyboard.press("Escape");
+  await page.getByText("Untitled point").click();
+  await page.getByLabel("Label").fill("Drawn offline");
+  await page.getByLabel("Label").press("Enter");
+  await expect(other.getByText("Drawn offline")).toHaveCount(0);
+
+  // Back online: if the session ran out meanwhile Bilal signs in again (Keycloak remembers him), and the edit goes out.
+  await page.context().setOffline(false);
+  const live = page.getByTestId("collab-status").filter({ hasText: "Live" });
+  const signInAgain = page.getByRole("button", { name: "Sign in" });
+  await expect(live.or(signInAgain)).toBeVisible({ timeout: 45_000 });
+  if (await signInAgain.isVisible()) {
+    await signInAgain.click();
+    await expect(live).toBeVisible({ timeout: 45_000 });
+  }
+  await expect(other.getByText("Drawn offline")).toBeVisible({ timeout: 15_000 });
+});

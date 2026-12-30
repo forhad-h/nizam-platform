@@ -140,7 +140,7 @@ export function AuditView({ back }: { back: string }) {
           {load.message}
         </p>
       ) : null}
-      <div className="min-h-0 flex-1 overflow-auto rounded-md border">
+      <div className="min-h-0 flex-1 overflow-auto rounded-md border" tabIndex={0} role="region" aria-label="Audit entries">
         <table className="w-full text-left text-xs">
           <thead className="bg-card text-muted-foreground sticky top-0">
             <tr>

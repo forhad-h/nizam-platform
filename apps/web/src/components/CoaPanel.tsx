@@ -305,7 +305,7 @@ function CoaEditor(props: CoaPanelProps & { coa: Coa; setMessage: (m: string | n
             type="button"
             size="xs"
             variant="ghost"
-            className="text-destructive ml-auto"
+            className="text-destructive ms-auto"
             onClick={() => {
               if (window.confirm(`Delete the plan "${coa.title}" for everyone?`)) {
                 removeCoa(doc, coa.id);

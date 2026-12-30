@@ -748,3 +748,25 @@ test("the sign-in screen, the map and the audit log pass the automated WCAG 2.1 
   await expect(page.getByRole("heading", { name: "Audit log" })).toBeVisible();
   await checkAccessibility(page, "the audit log");
 });
+
+test("an operator can switch to Arabic, laid out right to left, and the choice is kept", async ({ browser }) => {
+  const url = roomUrl();
+  const page = await openPage(browser);
+  await signIn(page, url, "amira");
+  await page.getByTestId("language").selectOption("ar");
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  await expect(page.locator("html")).toHaveAttribute("lang", "ar");
+  await expect(page.getByTestId("collab-status")).toHaveText("مباشر");
+  await expect(page.getByText("مسارات العمل (0)")).toBeVisible();
+  // The sidebar moves to the right of the map.
+  const side = (await page.getByTestId("sidebar").boundingBox())!;
+  const map = (await page.getByTestId("map").boundingBox())!;
+  expect(side.x).toBeGreaterThan(map.x);
+  await checkAccessibility(page, "the map in Arabic");
+
+  await page.reload();
+  await expect(page.getByTestId("collab-status")).toHaveText("مباشر", { timeout: 30_000 });
+  await page.getByTestId("language").selectOption("en");
+  await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+  await expect(page.getByTestId("collab-status")).toHaveText("Live");
+});

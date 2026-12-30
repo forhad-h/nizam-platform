@@ -611,10 +611,12 @@ test("a supervisor carries a room across an air gap in a signed bundle", async (
     )
     .toBe(true);
 
+  // With the last hour of aircraft, as Amira may see them: the file is marked with the highest of it all.
+  await page.getByLabel("Aircraft history to include").selectOption("1");
   const download = page.waitForEvent("download");
   await page.getByTestId("bundles").getByRole("button", { name: "Export this room" }).click();
   const file = await download;
-  expect(file.suggestedFilename()).toMatch(new RegExp(`^nizam-${room}-UNCLASSIFIED-\\d+\\.json$`));
+  expect(file.suggestedFilename()).toMatch(new RegExp(`^nizam-${room}-(UNCLASSIFIED|CUI|CONFIDENTIAL|SECRET)-\\d+\\.json$`));
   const path = await file.path();
 
   // Into another room: checked, then merged.
@@ -623,9 +625,11 @@ test("a supervisor carries a room across an air gap in a signed bundle", async (
   await expect(page.getByText("Carried point")).toHaveCount(0);
   await page.getByLabel("Bundle file").setInputFiles(path);
   await expect(page.getByTestId("bundle-summary")).toContainText(`room ${room}`);
-  await expect(page.getByTestId("bundle-summary")).toContainText("marked UNCLASSIFIED");
+  await expect(page.getByTestId("bundle-summary")).toContainText(/aircraft reports from/);
   await page.getByRole("button", { name: "Merge into this room" }).click();
   await expect(page.getByTestId("bundle-message")).toContainText("Merged the UNCLASSIFIED map");
+  // Same site, so the record already holds every report.
+  await expect(page.getByTestId("bundle-message")).toContainText(/Added 0 of [1-9]\d* aircraft reports/);
   await expect(page.getByText("Carried point")).toBeVisible();
 
   // A changed file is refused.

@@ -3,6 +3,7 @@ import { AuthError, bearerToken, type Identity, type TokenVerifier } from "@niza
 import { aggregateOf, ALL_LABELLED_TRACK_SLICES, AuthzUnavailable, TrackView, type Authorizer } from "@nizam/authz";
 import {
   BUNDLE_FORMAT,
+  type Bundle,
   bundleFileName,
   dominates,
   encodeState,
@@ -130,6 +131,10 @@ export interface BuildApiOptions {
     privateKey: string;
     trusted: ReadonlyMap<string, string>;
     load(document: string): Promise<Uint8Array | null>;
+    /** Recorded aircraft reports between two times (epoch ms), when history is kept. */
+    reportsBetween?(fromMs: number, toMs: number): Promise<{ reports: Track[]; truncated: boolean }>;
+    /** Adds reports carried in to the history; resolves to how many were new. */
+    importReports?(reports: readonly Track[]): Promise<number>;
   };
   /** The hash-chained audit log (Plan 15), when switched on: every /api request is recorded. */
   audit?: {
@@ -142,6 +147,9 @@ export interface BuildApiOptions {
   /** Comment line sent to keep idle SSE connections open through proxies. */
   heartbeatMs?: number;
 }
+
+/** The most aircraft history a bundle carries, in hours. */
+export const MAX_BUNDLE_HOURS = 6;
 
 export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger: opts.logger ?? false });
@@ -321,7 +329,7 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
    * layer of it this supervisor may open, as last saved, marked with the
    * highest level among them. Room supervisors only: it takes the map out.
    */
-  app.get<{ Params: { name: string } }>("/api/rooms/:name/bundle", async (request, reply) => {
+  app.get<{ Params: { name: string }; Querystring: { hours?: string } }>("/api/rooms/:name/bundle", async (request, reply) => {
     const b = opts.bundles;
     if (!b) return reply.code(404).send({ error: "air-gap bundles are switched off" });
     if (!ROOM_NAME.test(request.params.name)) return reply.code(400).send({ error: "invalid room name" });
@@ -333,15 +341,27 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
       d.state ? [{ name: d.name, level: d.level, state: encodeState(d.state) }] : [],
     );
     if (documents.length === 0) return reply.code(409).send({ error: "nothing of this room is saved yet; try again in a few seconds" });
+    // Aircraft history for the last few hours, as this supervisor may see it (fields above their clearance withheld).
+    const hours = request.query.hours === undefined ? 0 : Number(request.query.hours);
+    if (!Number.isFinite(hours) || hours < 0 || hours > MAX_BUNDLE_HOURS) return reply.code(400).send({ error: `hours must be 0 to ${MAX_BUNDLE_HOURS}` });
+    let tracks: Bundle["tracks"];
+    if (hours > 0) {
+      if (!b.reportsBetween) return reply.code(409).send({ error: "this server keeps no aircraft history" });
+      const to = Date.now();
+      const from = to - hours * 3_600_000;
+      const found = await b.reportsBetween(from, to);
+      tracks = { from, to, reports: (await viewFor(user)).tracks(found.reports), truncated: found.truncated };
+    }
     const bundle = await signBundle(
       {
         format: BUNDLE_FORMAT,
         origin: b.origin,
         room: room.name,
-        classification: highest(...documents.map((d) => d.level)),
+        classification: highest(...documents.map((d) => d.level), tracks ? aggregateOf(tracks.reports) : null),
         exportedAt: Date.now(),
         exportedBy: user.username,
         documents,
+        ...(tracks ? { tracks } : {}),
         signer: b.publicKey,
       },
       b.privateKey,
@@ -364,8 +384,36 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
     if (!isLevel(user.clearance) || !dominates(user.clearance, check.bundle.classification)) {
       return reply.code(403).send({ ok: false, reason: `This bundle is marked ${check.bundle.classification}, above your clearance.` });
     }
-    const { signature: _s, documents, ...rest } = check.bundle;
-    return { ok: true, signedBy: check.signedBy, ...rest, documents: documents.map(({ name, level }) => ({ name, level })) };
+    const { signature: _s, documents, tracks, ...rest } = check.bundle;
+    return {
+      ok: true,
+      signedBy: check.signedBy,
+      ...rest,
+      documents: documents.map(({ name, level }) => ({ name, level })),
+      ...(tracks ? { tracks: { from: tracks.from, to: tracks.to, count: tracks.reports.length, truncated: tracks.truncated } } : {}),
+    };
+  });
+
+  /**
+   * Adds a bundle's aircraft history to this site's record, after the same
+   * checks as above. A supervisor of the room it is imported into only, as
+   * the record is shared; reports already held are skipped.
+   */
+  app.post<{ Querystring: { room?: string } }>("/api/bundles/import-tracks", { bodyLimit: 60_000_000 }, async (request, reply) => {
+    const b = opts.bundles;
+    if (!b?.importReports) return reply.code(404).send({ error: "this server keeps no aircraft history" });
+    const room = request.query.room ?? "";
+    if (!ROOM_NAME.test(room)) return reply.code(400).send({ error: "invalid room name" });
+    const user = request.operator!;
+    const { access } = await roomWithLayers(user, room);
+    if (!access.admin) return reply.code(403).send({ error: "only a supervisor of this room may import into it" });
+    const check = await verifyBundle(request.body, b.trusted);
+    if (!check.ok) return reply.code(422).send({ ok: false, reason: check.reason });
+    if (!isLevel(user.clearance) || !dominates(user.clearance, check.bundle.classification)) {
+      return reply.code(403).send({ ok: false, reason: `This bundle is marked ${check.bundle.classification}, above your clearance.` });
+    }
+    const added = await b.importReports(check.bundle.tracks?.reports ?? []);
+    return { ok: true, added, of: check.bundle.tracks?.reports.length ?? 0 };
   });
 
   /** A room and this operator's access to it, for the COA routes (COAs live in the room's own document). */

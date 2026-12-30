@@ -552,7 +552,7 @@ export function Sidebar(props: SidebarProps) {
         {feed.alerts.length === 0 ? (
           <p className="text-muted-foreground text-xs">No geofence alerts. Make an area a geofence to watch it.</p>
         ) : (
-          <ul className="max-h-48 space-y-1 overflow-y-auto" data-testid="alerts">
+          <ul className="max-h-48 space-y-1 overflow-y-auto" data-testid="alerts" tabIndex={0} aria-label="Geofence alerts">
             {feed.alerts.map((al) => (
               <li key={al.id} className="text-xs">
                 <Badge variant={al.severity === "critical" ? "destructive" : al.severity === "warning" ? "warning" : "secondary"} className="mr-1.5">
@@ -571,7 +571,7 @@ export function Sidebar(props: SidebarProps) {
         {feed.anomalies.length > 0 ? (
           <>
             <p className="text-muted-foreground mt-2 mb-1 text-xs font-medium">Anomalies ({feed.anomalies.length})</p>
-            <ul className="max-h-48 space-y-1 overflow-y-auto" data-testid="anomalies">
+            <ul className="max-h-48 space-y-1 overflow-y-auto" data-testid="anomalies" tabIndex={0} aria-label="Anomalies">
               {feed.anomalies.map((an) => (
                 <li key={an.id} className="text-xs" data-kind={an.kind}>
                   <Badge variant={an.severity === "critical" ? "destructive" : an.severity === "warning" ? "warning" : "secondary"} className="mr-1.5">

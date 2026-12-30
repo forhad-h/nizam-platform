@@ -24,6 +24,8 @@
   --accent: #1d3449;
   --accent-foreground: #e3ebf3;
   --destructive: #ef476f;
+  /* Solid red behind white text: dark enough for WCAG AA contrast (Plan 18). */
+  --destructive-solid: #b8123c;
   --success: #06d6a0;
   --warning: #ffd166;
   --border: #24384c;
@@ -52,6 +54,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-solid: var(--destructive-solid);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-border: var(--border);

@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 
 const roomUrl = () => `/?room=e2e-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -86,6 +87,40 @@ async function signIn(page: Page, url: string, username: string) {
   // which used to eat most of the next check's time and fail one test's first attempt in most runs.
   await expect(page.getByTestId("collab-status").filter({ hasText: "Live" }).or(page.getByTestId("access-denied"))).toBeVisible({ timeout: 30_000 });
   pageLogs.get(page)?.push(`${new Date().toISOString().slice(11, 23)} room ready`);
+}
+
+/** Whether this device's copy of a map (IndexedDB, Plan 13) already holds `text`, so a reload will show it. */
+async function keptOnDevice(page: Page, text: string): Promise<boolean> {
+  return page.evaluate(async (needle) => {
+    const bytes = new TextEncoder().encode(needle);
+    const has = (u: Uint8Array) => {
+      outer: for (let i = 0; i <= u.length - bytes.length; i++) {
+        for (let j = 0; j < bytes.length; j++) if (u[i + j] !== bytes[j]) continue outer;
+        return true;
+      }
+      return false;
+    };
+    const names = (await indexedDB.databases()).map((d) => d.name).filter((n): n is string => !!n && n.startsWith("nizam-map:"));
+    for (const name of names) {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const r = indexedDB.open(name);
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+      });
+      try {
+        if (!db.objectStoreNames.contains("updates")) continue;
+        const all = await new Promise<unknown[]>((resolve, reject) => {
+          const r = db.transaction("updates").objectStore("updates").getAll();
+          r.onsuccess = () => resolve(r.result);
+          r.onerror = () => reject(r.error);
+        });
+        if (all.some((v) => v instanceof Uint8Array && has(v))) return true;
+      } finally {
+        db.close();
+      }
+    }
+    return false;
+  }, text);
 }
 
 test("the map and the API are closed to anyone who hasn't signed in", async ({ page, request }) => {
@@ -561,6 +596,8 @@ test("the map opens from this device's copy when the collab server can't be reac
   await page.getByLabel("Label").fill("Kept point");
   await page.getByLabel("Label").press("Enter");
   await expect(other.getByText("Kept point")).toBeVisible();
+  // The device's copy is written a moment after the edit; reloading before that would lose it.
+  await expect.poll(() => keptOnDevice(page, "Kept point"), { timeout: 10_000 }).toBe(true);
 
   // Cut Bilal off from the collab server (sockets to it close at once), then reload.
   let blocked = true;
@@ -652,6 +689,7 @@ test("the app starts with no network from what the device kept, and edits made t
   await page.getByLabel("Label").fill("Kept for offline");
   await page.getByLabel("Label").press("Enter");
   await expect(other.getByText("Kept for offline")).toBeVisible();
+  await expect.poll(() => keptOnDevice(page, "Kept for offline"), { timeout: 10_000 }).toBe(true);
   // The service worker is in charge and has the page and its files.
   await expect
     .poll(() => page.evaluate(async () => !!navigator.serviceWorker.controller && !!(await caches.match("/")) && (await (await caches.open("nizam-app-v1")).keys()).length > 5), {
@@ -683,4 +721,30 @@ test("the app starts with no network from what the device kept, and edits made t
     await expect(live).toBeVisible({ timeout: 45_000 });
   }
   await expect(other.getByText("Drawn offline")).toBeVisible({ timeout: 15_000 });
+});
+
+/** WCAG 2.1 A and AA, the rules axe can check automatically (Plan 18); each screen reports all it finds. */
+async function checkAccessibility(page: Page, screen: string) {
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const found = results.violations.map(
+    (v) => `${v.id} (${v.impact ?? "?"}): ${v.help} at ${v.nodes.slice(0, 6).map((n) => n.target.join(" ")).join(" | ")}`,
+  );
+  console.log(`[a11y] ${screen}: ${found.length ? `\n  ${found.join("\n  ")}` : "no violations"}`);
+  expect.soft(found, `accessibility problems on ${screen}`).toEqual([]);
+}
+
+test("the sign-in screen, the map and the audit log pass the automated WCAG 2.1 AA checks", async ({ browser }) => {
+  const url = roomUrl();
+  const page = await openPage(browser);
+  await page.goto(url);
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await checkAccessibility(page, "the sign-in screen");
+
+  await signIn(page, url, "amira");
+  await page.getByRole("button", { name: "New plan" }).click();
+  await checkAccessibility(page, "the map with a plan open");
+
+  await page.getByTestId("audit-link").click();
+  await expect(page.getByRole("heading", { name: "Audit log" })).toBeVisible();
+  await checkAccessibility(page, "the audit log");
 });

@@ -64,8 +64,41 @@ function deleteDatabase(name: string): Promise<void> {
   });
 }
 
+/**
+ * Small things the app keeps beside the maps so it can start with no network
+ * (Plan 13): who was signed in on this tab (name and account, never tokens),
+ * and each room's last access answer. Same lifetime as the map copies.
+ */
+const KEPT = "nizam-kept:";
+
+export function keepValue(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(KEPT + key, JSON.stringify(value));
+  } catch {
+    // Storage full or blocked: the app just won't have it offline.
+  }
+}
+
+export function keptValue(key: string): unknown {
+  try {
+    const raw = localStorage.getItem(KEPT + key);
+    return raw === null ? null : (JSON.parse(raw) as unknown);
+  } catch {
+    return null;
+  }
+}
+
+function forgetKeptValues() {
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith(KEPT)) localStorage.removeItem(k);
+  } catch {
+    // Nothing to clear.
+  }
+}
+
 /** Removes copies whose names start with `prefix` (all of them by default), except those in `keep`. */
 export async function forgetLocalCopies(prefix = PREFIX, keep: ReadonlySet<string> = new Set()): Promise<void> {
+  if (prefix === PREFIX && keep.size === 0) forgetKeptValues();
   if (typeof indexedDB === "undefined") return;
   const listed = new Set(registry());
   try {

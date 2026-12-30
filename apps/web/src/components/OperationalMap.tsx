@@ -222,7 +222,7 @@ function trackPopupHtml(t: Track): string {
  */
 export default function OperationalMap({ room }: { room: string }) {
   const auth = useAuth();
-  const access = useAccess(room, auth.getAccessToken, auth.onTokenRenewed);
+  const access = useAccess(room, auth.getAccessToken, auth.onTokenRenewed, auth.operator?.id ?? "");
 
   if (access.status === "loading") return <Loading>Checking your access to room {room}…</Loading>;
   if (access.status === "error" || !access.me || !access.room) {
@@ -261,7 +261,7 @@ export default function OperationalMap({ room }: { room: string }) {
       </div>
     );
   }
-  return <MapView room={room} me={access.me} roomInfo={access.room} rooms={access.rooms} access={access.access} layers={access.layers} />;
+  return <MapView room={room} me={access.me} roomInfo={access.room} rooms={access.rooms} access={access.access} layers={access.layers} offline={access.offline} />;
 }
 
 function MapView({
@@ -271,6 +271,7 @@ function MapView({
   rooms,
   access,
   layers,
+  offline,
 }: {
   room: string;
   me: Me;
@@ -278,6 +279,8 @@ function MapView({
   rooms: RoomInfo[];
   access: RoomAccess;
   layers: LayerInfo[];
+  /** The room's details came from this device's copy: no network (Plan 13). */
+  offline: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -684,6 +687,7 @@ function MapView({
         coas={coas}
         analysis={analysis}
         bundles={bundles}
+        offline={offline || auth.status === "offline"}
         reviews={reviews}
       />
       <div className="relative h-full">

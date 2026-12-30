@@ -1,0 +1,14 @@
+{
+  "name": "nizam-audit-errors",
+  "description": "Nizam's API or collab server could not decide an action (the access rules service or the database failed) at least 5 times in 5 minutes.",
+  "stream_type": "logs",
+  "stream_name": "default",
+  "is_real_time": false,
+  "enabled": true,
+  "query_condition": {
+    "type": "sql",
+    "sql": "SELECT service_name, count(*) AS failed FROM \"default\" WHERE event = 'audit' AND outcome = 'error' AND service_name LIKE 'nizam-%' GROUP BY service_name HAVING count(*) >= 5",
+    "conditions": null
+  },
+  "trigger_condition": { "period": 5, "operator": ">=", "threshold": 1, "frequency": 1, "frequency_type": "minutes", "silence": 10 }
+}

@@ -1,6 +1,7 @@
 import { AUDIENCES, createTokenVerifier, issuerFromEnv } from "@nizam/auth";
 import { cerbosUrlFromEnv, createCerbosAuthorizer } from "@nizam/authz";
 import { AuditLog, createPool, migrate } from "@nizam/db";
+import { shipLogs } from "@nizam/db/log-shipping";
 import { createCollabServer } from "./server";
 
 // Local settings from the repo-root .env, if there is one (real env vars win).
@@ -18,7 +19,9 @@ const verifier = createTokenVerifier({ issuer: issuerFromEnv(), audience: AUDIEN
 const authorizer = createCerbosAuthorizer({ url: cerbosUrlFromEnv() });
 
 // The hash-chained audit log (Plan 15), shared with the API.
-const audit = new AuditLog(pool, (msg) => console.error(`[collab] audit: ${msg}`));
+// Audit entries also go to the shared monitoring setup, when OTEL_EXPORTER_OTLP_ENDPOINT is set.
+const logs = shipLogs("nizam-collab");
+const audit = new AuditLog(pool, (msg) => console.error(`[collab] audit: ${msg}`), undefined, logs?.audit);
 
 const server = createCollabServer({
   pool,
@@ -35,6 +38,7 @@ console.log(`[collab] accepting operator tokens from ${verifier.issuer}; room ac
 const shutdown = async () => {
   await server.destroy();
   await audit.flush();
+  await logs?.close();
   await pool.end();
   process.exit(0);
 };

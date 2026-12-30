@@ -3,6 +3,7 @@ import { cerbosUrlFromEnv, createCerbosAuthorizer } from "@nizam/authz";
 import { AuditLog, coaDecisionsBetween, coaHistory, coaStatuses, createPool, eventsBetween, recordEvent, decideCoa, documentStateAt, historySpan, importTrackReports, loadDocumentState, reportsBetween, listGeofences, migrate, pictureAt, readAudit, trackHistory, verifyAuditLog } from "@nizam/db";
 import { FeedPoller, TrackPoller } from "@nizam/feeds";
 import { listAnnotations, listCoas, type Track } from "@nizam/core";
+import { shipLogs } from "@nizam/db/log-shipping";
 import { generateSigningKeyPair } from "bayt-al-hikma/signing";
 import * as Y from "yjs";
 import { buildApi } from "./app";
@@ -80,7 +81,9 @@ if (!bundleKeys) {
   console.warn("[api] no NIZAM_BUNDLE_PUBLIC_KEY/NIZAM_BUNDLE_PRIVATE_KEY: bundles are signed with a key made for this run, which only this run trusts");
 }
 
-const auditLog = new AuditLog(pool, (msg) => console.error(`[api] audit: ${msg}`));
+// Logs and audit entries to the shared monitoring setup, when OTEL_EXPORTER_OTLP_ENDPOINT is set.
+const logs = shipLogs("nizam-api");
+const auditLog = new AuditLog(pool, (msg) => console.error(`[api] audit: ${msg}`), undefined, logs?.audit);
 
 const app = await buildApi({
   poller,
@@ -88,7 +91,7 @@ const app = await buildApi({
   corsOrigins: config.corsOrigins,
   verifier,
   authorizer,
-  logger: true,
+  logger: logs ? { stream: logs.stream } : true,
   ...(quakes ? { quakes } : {}),
   alerts,
   anomalies,
@@ -147,6 +150,7 @@ const shutdown = async () => {
   stopKeepingAnomalies();
   await app.close();
   await auditLog.flush();
+  await logs?.close();
   await pool.end();
   process.exit(0);
 };

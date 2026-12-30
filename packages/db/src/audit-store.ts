@@ -153,6 +153,8 @@ export class AuditLog {
     private readonly pool: Pool,
     private readonly log: (msg: string) => void = (msg) => console.error(`[audit] ${msg}`),
     private readonly maxQueue = 10_000,
+    /** Called with each entry once it is in the chain, e.g. to send it to the shared monitoring setup. */
+    private readonly onWritten?: (entry: AuditEntry & { at: number }) => void,
   ) {}
 
   record(entry: AuditEntry): void {
@@ -177,6 +179,7 @@ export class AuditLog {
         try {
           await appendAudit(this.pool, batch);
           this.queue.splice(0, batch.length);
+          if (this.onWritten) for (const e of batch) this.onWritten({ ...e, at: e.at ?? Date.now() });
         } catch (err) {
           this.log(`could not write ${batch.length} entries: ${err instanceof Error ? err.message : String(err)}`);
           return; // Retried on the next record().

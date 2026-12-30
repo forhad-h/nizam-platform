@@ -19,6 +19,9 @@
     "db:migrate": "pnpm --filter @nizam/db migrate",
     "policies:test": "docker run --rm -v ./infra/cerbos/policies:/policies:ro cerbos/cerbos:0.58.0 compile /policies",
     "audit:verify": "pnpm --filter @nizam/db audit:verify",
+    "obs:up": "node infra/observability/obs.mjs up",
+    "obs:down": "node infra/observability/obs.mjs down",
+    "obs:alerts": "node infra/observability/obs.mjs alerts --verify",
     "bundle:keygen": "pnpm --filter @nizam/api bundle:keygen",
     "test:e2e": "pnpm --filter @nizam/e2e test"
   },

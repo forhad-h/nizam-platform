@@ -14,6 +14,18 @@ import {
 } from "@nizam/core";
 import { loadDocumentState, storeDocumentState, type AuditEntry, type Pool } from "@nizam/db";
 import { applyCorrections, reviewUpdate, type Correction } from "./guard";
+import { getTracer, lazyCounter, lazyUpDownCounter, withSpan } from "bayt-al-hikma/telemetry";
+
+/**
+ * Traces and metrics for the collab server (Plan 18), on the shared helpers in
+ * bayt-al-hikma/telemetry; no-ops until main starts the SDK. A span for each
+ * map opened (token check and access rules), open connections as a gauge, maps
+ * opened and refused, and changes put back.
+ */
+const tracer = getTracer("nizam-collab");
+const openConnections = lazyUpDownCounter("nizam-collab", "nizam.collab.connections", { description: "Open map connections" });
+const joins = lazyCounter("nizam-collab", "nizam.collab.joins", { description: "Maps opened, by outcome" });
+const putBack = lazyCounter("nizam-collab", "nizam.collab.changes_put_back", { description: "Changes the server put back" });
 
 /** Map documents are named like "map-default", or "map-default.secret" for a classified layer (Plan 06). */
 export const DOCUMENT_NAME = /^[a-z0-9][a-z0-9-]{0,62}(\.[a-z_]{1,16})?$/;
@@ -62,6 +74,8 @@ export interface CollabServerOptions {
  * between operators, and persists each map document to Postgres.
  */
 export function createCollabServer(opts: CollabServerOptions): Server {
+  // Report the gauge from the start, so a dashboard shows 0 rather than nothing.
+  openConnections.add(0);
   const log = opts.log ?? ((msg: string) => console.log(`[collab] ${msg}`));
   const refreshLeadMs = opts.refreshLeadMs ?? 30_000;
 
@@ -161,21 +175,34 @@ export function createCollabServer(opts: CollabServerOptions): Server {
      * read-only connection: Hocuspocus drops their document updates.
      */
     async onAuthenticate({ token, documentName, connectionConfig }): Promise<CollabContext> {
-      const started = Date.now();
-      const user = await verify(token, documentName);
-      const verified = Date.now();
-      const { room, document, access } = await authorize(user, documentName);
-      connectionConfig.readOnly = !access.draw;
-      log(
-        `${user.username} joined ${documentName} (${access.admin ? "admin" : access.draw ? "draw" : "read only"}; token ${verified - started} ms, policies ${Date.now() - verified} ms)`,
-      );
-      audit("map.open", user.username, documentName, "allowed", { access: accessName(access) });
-      return { user, room, document, access };
+      return withSpan(tracer, "collab.open_map", { "nizam.document": documentName }, async (span) => {
+        try {
+          const started = Date.now();
+          const user = await verify(token, documentName);
+          const verified = Date.now();
+          const { room, document, access } = await authorize(user, documentName);
+          connectionConfig.readOnly = !access.draw;
+          log(
+            `${user.username} joined ${documentName} (${access.admin ? "admin" : access.draw ? "draw" : "read only"}; token ${verified - started} ms, policies ${Date.now() - verified} ms)`,
+          );
+          audit("map.open", user.username, documentName, "allowed", { access: accessName(access) });
+          span.setAttributes({ "enduser.id": user.username, "nizam.access": accessName(access) });
+          joins.add(1, { outcome: "allowed" });
+          return { user, room, document, access };
+        } catch (err) {
+          joins.add(1, { outcome: "refused" });
+          throw err;
+        }
+      });
     },
 
     async connected({ connection, context }) {
       watchExpiry(connection, context.user);
-      connection.onClose(() => clearTimers(connection));
+      openConnections.add(1);
+      connection.onClose(() => {
+        openConnections.add(-1);
+        clearTimers(connection);
+      });
     },
 
     /**
@@ -223,6 +250,7 @@ export function createCollabServer(opts: CollabServerOptions): Server {
       if (applied > 0) {
         log(`corrected ${applied} change(s) by ${context.user.username} on ${document.name}`);
         audit("map.change", context.user.username, document.name, "denied", { changesPutBack: applied });
+        putBack.add(applied);
       }
     },
 

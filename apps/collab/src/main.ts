@@ -1,7 +1,7 @@
 import { AUDIENCES, createTokenVerifier, issuerFromEnv } from "@nizam/auth";
 import { cerbosUrlFromEnv, createCerbosAuthorizer } from "@nizam/authz";
 import { AuditLog, createPool, migrate } from "@nizam/db";
-import { shipLogs } from "@nizam/db/log-shipping";
+import { shipLogs, startTracing } from "@nizam/db/log-shipping";
 import { createCollabServer } from "./server";
 
 // Local settings from the repo-root .env, if there is one (real env vars win).
@@ -10,6 +10,9 @@ try {
 } catch {
   // No .env file: defaults apply.
 }
+
+// Traces and metrics to the shared monitoring setup (Plan 18), when OTEL_EXPORTER_OTLP_ENDPOINT is set.
+const telemetry = startTracing("nizam-collab");
 
 const pool = createPool();
 await migrate(pool);
@@ -39,6 +42,7 @@ const shutdown = async () => {
   await server.destroy();
   await audit.flush();
   await logs?.close();
+  await telemetry?.shutdown();
   await pool.end();
   process.exit(0);
 };

@@ -1,0 +1,247 @@
+{
+  "version": 5,
+  "title": "Nizam overview",
+  "description": "Nizam al-Mulk's API and collab server: requests, latency, errors, refused actions and connections (Plan 18).",
+  "tabs": [
+    {
+      "tabId": "default",
+      "name": "Default",
+      "panels": [
+        {
+          "id": "panel_1",
+          "type": "table",
+          "title": "Requests per minute by route",
+          "description": "API requests, from their spans",
+          "config": {
+            "show_legends": true,
+            "decimals": 2
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT histogram(_timestamp, '1 minute') AS minute, operation_name AS route, count(*) AS requests FROM \"default\" WHERE service_name = 'nizam-api' GROUP BY minute, route ORDER BY minute DESC",
+              "customQuery": true,
+              "fields": {
+                "stream": "default",
+                "stream_type": "traces",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": ""
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 0,
+            "w": 24,
+            "h": 9,
+            "i": 1
+          }
+        },
+        {
+          "id": "panel_2",
+          "type": "table",
+          "title": "Slowest routes (95th percentile)",
+          "description": "API request time by route, in milliseconds",
+          "config": {
+            "show_legends": true,
+            "decimals": 2
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT operation_name AS route, approx_percentile_cont(duration, 0.95) / 1000 AS p95_ms, count(*) AS requests FROM \"default\" WHERE service_name = 'nizam-api' GROUP BY route ORDER BY p95_ms DESC",
+              "customQuery": true,
+              "fields": {
+                "stream": "default",
+                "stream_type": "traces",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": ""
+              }
+            }
+          ],
+          "layout": {
+            "x": 24,
+            "y": 0,
+            "w": 24,
+            "h": 9,
+            "i": 2
+          }
+        },
+        {
+          "id": "panel_3",
+          "type": "table",
+          "title": "Server errors",
+          "description": "Requests that ended in a 5xx, and maps that failed to open",
+          "config": {
+            "show_legends": true,
+            "decimals": 2
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT service_name, operation_name, count(*) AS errors FROM \"default\" WHERE service_name LIKE 'nizam-%' AND span_status = 'ERROR' GROUP BY service_name, operation_name ORDER BY errors DESC",
+              "customQuery": true,
+              "fields": {
+                "stream": "default",
+                "stream_type": "traces",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": ""
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 9,
+            "w": 24,
+            "h": 9,
+            "i": 3
+          }
+        },
+        {
+          "id": "panel_4",
+          "type": "table",
+          "title": "Refused actions",
+          "description": "Audit entries refused, by operator and action",
+          "config": {
+            "show_legends": true,
+            "decimals": 2
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT actor, action, count(*) AS refused FROM \"default\" WHERE event = 'audit' AND outcome = 'denied' AND service_name LIKE 'nizam-%' GROUP BY actor, action ORDER BY refused DESC",
+              "customQuery": true,
+              "fields": {
+                "stream": "default",
+                "stream_type": "logs",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": ""
+              }
+            }
+          ],
+          "layout": {
+            "x": 24,
+            "y": 9,
+            "w": 24,
+            "h": 9,
+            "i": 4
+          }
+        },
+        {
+          "id": "panel_5",
+          "type": "table",
+          "title": "Open map connections",
+          "description": "Operators connected to the collab server",
+          "config": {
+            "show_legends": true,
+            "decimals": 2
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT histogram(_timestamp, '1 minute') AS minute, max(value) AS connections FROM \"nizam_collab_connections\" GROUP BY minute ORDER BY minute DESC",
+              "customQuery": true,
+              "fields": {
+                "stream": "nizam_collab_connections",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": ""
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 18,
+            "w": 24,
+            "h": 9,
+            "i": 5
+          }
+        },
+        {
+          "id": "panel_6",
+          "type": "table",
+          "title": "Open live picture streams",
+          "description": "Live aircraft streams the API is serving",
+          "config": {
+            "show_legends": true,
+            "decimals": 2
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT histogram(_timestamp, '1 minute') AS minute, max(value) AS streams FROM \"nizam_stream_connections\" GROUP BY minute ORDER BY minute DESC",
+              "customQuery": true,
+              "fields": {
+                "stream": "nizam_stream_connections",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": ""
+              }
+            }
+          ],
+          "layout": {
+            "x": 24,
+            "y": 18,
+            "w": 24,
+            "h": 9,
+            "i": 6
+          }
+        }
+      ]
+    }
+  ]
+}

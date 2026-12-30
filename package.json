@@ -22,6 +22,7 @@
     "obs:up": "node infra/observability/obs.mjs up",
     "obs:down": "node infra/observability/obs.mjs down",
     "obs:alerts": "node infra/observability/obs.mjs alerts --verify",
+    "obs:dashboards": "node infra/observability/obs.mjs dashboards --verify",
     "bundle:keygen": "pnpm --filter @nizam/api bundle:keygen",
     "test:e2e": "pnpm --filter @nizam/e2e test"
   },

@@ -43,6 +43,7 @@ import { CoaConflict, type AuditCheck, type AuditEntry, type AuditRow, type CoaD
 import type { FeedPoller, TrackPoller } from "@nizam/feeds";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { AlertSource, RawAlert } from "./geofences";
+import { instrumentApi, openStreams } from "./telemetry";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -213,6 +214,9 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
   };
   const visibleAnomalies = (view: TrackView, limit = 50) =>
     (opts.anomalies?.recent() ?? []).slice(-limit).flatMap((a) => anomalyFor(view)(a) ?? []);
+
+  // Traces and request metrics (Plan 18): first, so a request's span covers its sign-in check.
+  instrumentApi(app);
 
   // Open SSE streams, ended when the server shuts down.
   const streams = new Set<() => void>();
@@ -726,7 +730,11 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
       end();
     }, Math.max(0, request.operator!.expiresAt - Date.now()));
 
+    let open = true;
+    openStreams.add(1);
     const close = () => {
+      if (open) openStreams.add(-1);
+      open = false;
       clearInterval(heartbeat);
       clearTimeout(expiry);
       unsubscribe();

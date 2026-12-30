@@ -143,7 +143,8 @@ export interface BuildApiOptions {
     verify(): Promise<AuditCheck>;
   };
   corsOrigins?: string[];
-  logger?: boolean;
+  /** Fastify's logger: on, off, or writing to a stream (e.g. stdout and the shared monitoring setup). */
+  logger?: boolean | { stream: NodeJS.WritableStream };
   /** Comment line sent to keep idle SSE connections open through proxies. */
   heartbeatMs?: number;
 }

@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Postgres + PostGIS access: migrations, the collaboration document store, the track store and the audit log.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./log-shipping": "./src/log-shipping.ts"
   },
   "scripts": {
     "migrate": "tsx src/cli.ts",
@@ -14,7 +15,13 @@
   },
   "dependencies": {
     "@nizam/core": "workspace:*",
-    "bayt-al-hikma": "https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.18.0/bayt-al-hikma-0.18.0.tgz",
+    "@opentelemetry/context-async-hooks": "3.2.0",
+    "@opentelemetry/exporter-metrics-otlp-http": "0.303.0",
+    "@opentelemetry/exporter-trace-otlp-http": "0.303.0",
+    "@opentelemetry/resources": "3.2.0",
+    "@opentelemetry/sdk-metrics": "3.2.0",
+    "@opentelemetry/sdk-trace": "3.2.0",
+    "bayt-al-hikma": "https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.19.0/bayt-al-hikma-0.19.0.tgz",
     "pg": "^8.23.1"
   },
   "devDependencies": {

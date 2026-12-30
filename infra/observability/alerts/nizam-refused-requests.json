@@ -1,0 +1,14 @@
+{
+  "name": "nizam-refused-requests",
+  "description": "One operator (or anonymous caller) refused 20 or more times in 5 minutes by Nizam's API or collab server: probing, or someone locked out.",
+  "stream_type": "logs",
+  "stream_name": "default",
+  "is_real_time": false,
+  "enabled": true,
+  "query_condition": {
+    "type": "sql",
+    "sql": "SELECT actor, count(*) AS refused FROM \"default\" WHERE event = 'audit' AND outcome = 'denied' AND service_name LIKE 'nizam-%' GROUP BY actor HAVING count(*) >= 20",
+    "conditions": null
+  },
+  "trigger_condition": { "period": 5, "operator": ">=", "threshold": 1, "frequency": 1, "frequency_type": "minutes", "silence": 10 }
+}

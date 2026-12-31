@@ -6,7 +6,6 @@ import {
   portion,
   SEVERITIES,
   type AnnotationKind,
-  type AnomalyKind,
   type Level,
   type Operator,
   type RoomAccess,
@@ -41,7 +40,7 @@ import { AnalysisPanel } from "./AnalysisPanel";
 import { BundlePanel } from "./BundlePanel";
 import { CoaPanel } from "./CoaPanel";
 import { ReviewPanel } from "./ReviewPanel";
-import { LOCALE_NAMES, LOCALES, useI18n, type Locale } from "@/lib/i18n";
+import { clockTime, LOCALE_NAMES, LOCALES, timeAgo, useI18n, type Locale } from "@/lib/i18n";
 
 export type Mode = "select" | AnnotationKind;
 
@@ -53,12 +52,6 @@ const TOOLS: Array<{ mode: Mode; label: string; key: string; icon: ReactNode }> 
 ];
 
 const KIND_LABEL: Record<AnnotationKind, string> = { point: "Point", line: "Line", polygon: "Area" };
-const ANOMALY_TEXT: Record<AnomalyKind, string> = {
-  course_change: "changed course sharply",
-  went_dark: "went dark",
-  feed_silent: "fell silent",
-};
-
 interface SidebarProps {
   room: RoomInfo;
   rooms: RoomInfo[];
@@ -129,11 +122,6 @@ function useNow(intervalMs: number) {
   return now;
 }
 
-function ago(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000));
-  return s < 60 ? `${s}s ago` : `${Math.round(s / 60)}m ago`;
-}
-
 /** A security label picker. */
 function LevelSelect(props: { label: string; value: Level; options: Level[]; onChange: (level: Level) => void; testId?: string }) {
   return (
@@ -164,6 +152,7 @@ function LabelEditor(props: {
   onGeofence: (severity: Severity | null) => void;
   onDelete: () => void;
 }) {
+  const { t } = useI18n();
   const [label, setLabel] = useState(props.label);
   const save = () => label.trim() !== props.label && props.onLabel(label.trim());
   return (
@@ -175,32 +164,32 @@ function LabelEditor(props: {
       }}
     >
       <div className="flex gap-1.5">
-        <Input aria-label="Label" placeholder="Label" value={label} maxLength={120} onChange={(e) => setLabel(e.target.value)} onBlur={save} />
+        <Input aria-label={t("annotation.label")} placeholder={t("annotation.label")} value={label} maxLength={120} onChange={(e) => setLabel(e.target.value)} onBlur={save} />
         <Button type="button" variant="outline" size="sm" className="border-destructive/60 text-destructive" onClick={props.onDelete}>
           <Trash2 />
-          Delete
+          {t("annotation.delete")}
         </Button>
       </div>
       {props.levels.length > 1 ? (
         <label className="text-muted-foreground flex items-center gap-2 text-xs">
-          Marking
-          <LevelSelect label="Marking" value={props.classification} options={props.levels} onChange={props.onRelabel} />
+          {t("annotation.marking")}
+          <LevelSelect label={t("annotation.marking")} value={props.classification} options={props.levels} onChange={props.onRelabel} />
         </label>
       ) : null}
       {props.geofence !== undefined ? (
         <label className="text-muted-foreground flex items-center gap-2 text-xs">
-          Geofence
+          {t("annotation.geofence")}
           <select
-            aria-label="Geofence"
+            aria-label={t("annotation.geofence")}
             data-testid="geofence"
             className="border-input bg-background h-7 rounded-md border px-1.5 text-xs"
             value={props.geofence ?? "off"}
             onChange={(e) => props.onGeofence(e.target.value === "off" ? null : (e.target.value as Severity))}
           >
-            <option value="off">Off</option>
+            <option value="off">{t("annotation.geofenceOff")}</option>
             {SEVERITIES.map((s) => (
               <option key={s} value={s}>
-                Alert: {s}
+                {t("annotation.alert", { severity: t(`severity.${s}`) })}
               </option>
             ))}
           </select>
@@ -224,6 +213,7 @@ function AnnotationRow(props: {
   onGeofence: (severity: Severity | null) => void;
 }) {
   const { a, selected } = props;
+  const { t } = useI18n();
   return (
     <li className={cn("rounded-md px-1.5 py-1", selected && "bg-secondary")}>
       <button type="button" className="flex w-full cursor-pointer items-center gap-2 py-0.5 text-left" onClick={props.onSelect}>
@@ -231,11 +221,11 @@ function AnnotationRow(props: {
         <span className="text-muted-foreground text-[11px] font-semibold" data-testid="portion-mark" title={levelLabel(a.classification)}>
           {portion(a.classification)}
         </span>
-        <span className="flex-1 truncate">{a.label || `Untitled ${KIND_LABEL[a.kind].toLowerCase()}`}</span>
-        <span className="text-muted-foreground text-xs">{a.role === "geofence" ? "Geofence" : KIND_LABEL[a.kind]}</span>
+        <span className="flex-1 truncate">{a.label || t(`annotation.untitled.${a.kind}`)}</span>
+        <span className="text-muted-foreground text-xs">{a.role === "geofence" ? t("annotation.geofence") : t(`tool.${a.kind}`)}</span>
       </button>
       <div className="text-muted-foreground flex flex-wrap gap-1.5 ps-4 text-xs">
-        by {a.createdBy}
+        {t("annotation.by", { name: a.createdBy })}
         {props.selectedBy.map((op) => (
           <span key={op.id} className="rounded border px-1 text-[11px]" style={{ borderColor: op.color, color: op.color }}>
             {op.name}
@@ -258,7 +248,7 @@ function AnnotationRow(props: {
           />
         ) : (
           <p className="text-muted-foreground mt-1 ps-4 text-xs" data-testid="not-editable">
-            Only {a.createdBy} or a supervisor can change this.
+            {t("annotation.notEditable", { name: a.createdBy })}
           </p>
         ))}
     </li>
@@ -266,16 +256,17 @@ function AnnotationRow(props: {
 }
 
 function RoomSwitcher({ room, rooms }: { room: RoomInfo; rooms: RoomInfo[] }) {
+  const { t } = useI18n();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="xs" className="text-muted-foreground" data-testid="room-switcher">
-          room {room.name}
+          {t("room.name", { name: room.name })}
           <ChevronDown />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
-        <DropdownMenuLabel>Rooms you can open</DropdownMenuLabel>
+        <DropdownMenuLabel>{t("rooms.title")}</DropdownMenuLabel>
         {rooms.map((r) => (
           <DropdownMenuItem key={r.name} asChild>
             <a href={`/?room=${encodeURIComponent(r.name)}`} className="flex justify-between gap-2">
@@ -285,7 +276,7 @@ function RoomSwitcher({ room, rooms }: { room: RoomInfo; rooms: RoomInfo[] }) {
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
-        <p className="text-muted-foreground px-2 py-1 text-xs">Any other name in ?room= opens an unclassified map.</p>
+        <p className="text-muted-foreground px-2 py-1 text-xs">{t("rooms.adhoc")}</p>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -293,12 +284,14 @@ function RoomSwitcher({ room, rooms }: { room: RoomInfo; rooms: RoomInfo[] }) {
 
 /** Scrub or play the recorded air picture; the map follows. */
 function ReplayControls({ replay }: { replay: Replay }) {
+  const { t, locale } = useI18n();
+  const clock = (at: number) => clockTime(locale, at);
   if (!replay.active) {
     return (
       <div className="mt-2">
         <Button type="button" size="xs" variant="outline" onClick={() => replay.start()} data-testid="replay-start">
           <History />
-          Replay
+          {t("replay.start")}
         </Button>
         {replay.error ? <p className="text-destructive mt-1 text-xs">{replay.error}</p> : null}
       </div>
@@ -308,21 +301,21 @@ function ReplayControls({ replay }: { replay: Replay }) {
   return (
     <div className="mt-2 space-y-1.5 rounded-md border border-amber-500/60 p-2" data-testid="replay">
       <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="font-medium">Replay</span>
+        <span className="font-medium">{t("replay.start")}</span>
         <span className="tabular-nums" data-testid="replay-time">
-          {new Date(replay.at).toLocaleTimeString()}
+          {clock(replay.at)}
         </span>
       </div>
       {replay.events.length > 0 ? (
-        <div className="relative h-4" data-testid="replay-events" aria-label="Events on the timeline">
+        <div className="relative h-4" data-testid="replay-events" aria-label={t("replay.events")}>
           {replay.events.map((e, i) => (
             <button
               key={`${e.at}-${i}`}
               type="button"
               className={`absolute top-0 h-4 w-1.5 -translate-x-1/2 rounded-sm ${e.kind === "decision" ? "bg-sky-500" : e.severity === "critical" ? "bg-red-600" : "bg-amber-500"}`}
               style={{ left: `${((e.at - span.from) / Math.max(1, span.to - span.from)) * 100}%` }}
-              title={`${new Date(e.at).toLocaleTimeString()} ${e.text}`}
-              aria-label={`${new Date(e.at).toLocaleTimeString()} ${e.text}`}
+              title={`${clock(e.at)} ${e.text}`}
+              aria-label={`${clock(e.at)} ${e.text}`}
               data-kind={e.kind}
               onClick={() => replay.seek(e.at)}
             />
@@ -337,18 +330,18 @@ function ReplayControls({ replay }: { replay: Replay }) {
         step={1_000}
         value={replay.at}
         onChange={(e) => replay.seek(Number(e.target.value))}
-        aria-label="Replay time"
+        aria-label={t("replay.time")}
       />
       <div className="flex items-center gap-1.5">
         <Button type="button" size="xs" variant="secondary" onClick={() => replay.setPlaying(!replay.playing)}>
           {replay.playing ? <Pause /> : <Play />}
-          {replay.playing ? "Pause" : "Play"}
+          {replay.playing ? t("replay.pause") : t("replay.play")}
         </Button>
         <select
           className="border-input bg-background h-7 rounded-md border px-1.5 text-xs"
           value={replay.speed}
           onChange={(e) => replay.setSpeed(Number(e.target.value) as (typeof SPEEDS)[number])}
-          aria-label="Replay speed"
+          aria-label={t("replay.speed")}
         >
           {SPEEDS.map((s) => (
             <option key={s} value={s}>
@@ -357,11 +350,11 @@ function ReplayControls({ replay }: { replay: Replay }) {
           ))}
         </select>
         <Button type="button" size="xs" variant="outline" className="ms-auto" onClick={replay.stop} data-testid="replay-stop">
-          Back to live
+          {t("replay.live")}
         </Button>
       </div>
       <p className="text-muted-foreground text-xs">
-        Recorded from {new Date(span.from).toLocaleTimeString()} to {new Date(span.to).toLocaleTimeString()}. Marks above the slider are alerts, anomalies (red if critical) and decisions on plans (blue); click one to go there.
+        {t("replay.span", { from: clock(span.from), to: clock(span.to) })}
       </p>
       {replay.error ? <p className="text-destructive text-xs">{replay.error}</p> : null}
     </div>
@@ -377,6 +370,7 @@ export function Sidebar(props: SidebarProps) {
   const { t, locale, setLocale } = useI18n();
   const { collab, feed, operator, draft, access, me, room } = props;
   const now = useNow(1000);
+  const since = (ms: number) => timeAgo(locale, ms);
   const panels = panelsFor({ access, scope: feed.scope });
 
   const status = feed.status;
@@ -394,7 +388,7 @@ export function Sidebar(props: SidebarProps) {
           <li className="flex items-center gap-2">
             <Dot color={operator.color} />
             <span>{operator.name}</span>
-            <span className="text-muted-foreground text-xs">you</span>
+            <span className="text-muted-foreground text-xs">{t("you")}</span>
           </li>
           {collab.peers.map((p) => (
             <li key={p.clientId} className="flex items-center gap-2">
@@ -407,36 +401,36 @@ export function Sidebar(props: SidebarProps) {
     ),
     draw: () => (
       <Section title={t("section.draw")} key="draw">
-        <div className="flex flex-wrap gap-1.5" role="toolbar" aria-label="Drawing tools">
-          {TOOLS.map((t) => (
+        <div className="flex flex-wrap gap-1.5" role="toolbar" aria-label={t("draw.tools")}>
+          {TOOLS.map((tool) => (
             <Button
-              key={t.mode}
+              key={tool.mode}
               type="button"
               size="xs"
-              variant={props.mode === t.mode ? "default" : "secondary"}
-              aria-pressed={props.mode === t.mode}
-              onClick={() => props.onMode(t.mode)}
-              title={`${t.label} (${t.key})`}
+              variant={props.mode === tool.mode ? "default" : "secondary"}
+              aria-pressed={props.mode === tool.mode}
+              onClick={() => props.onMode(tool.mode)}
+              title={`${t(`tool.${tool.mode}`)} (${tool.key})`}
             >
-              {t.icon}
-              {t.label}
+              {tool.icon}
+              {t(`tool.${tool.mode}`)}
             </Button>
           ))}
         </div>
         {props.marking ? (
           <label className="text-muted-foreground mt-2 flex items-center gap-2 text-xs">
-            Mark as
-            <LevelSelect label="Mark as" testId="mark-as" value={props.marking} options={props.drawable} onChange={props.onMarking} />
+            {t("draw.markAs")}
+            <LevelSelect label={t("draw.markAs")} testId="mark-as" value={props.marking} options={props.drawable} onChange={props.onMarking} />
           </label>
         ) : null}
         {draft && draft.kind !== "point" && (
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span className="text-muted-foreground text-xs">{draft.vertices.length} vertices. Double-click or Enter to finish, Esc to cancel.</span>
+            <span className="text-muted-foreground text-xs">{t("draw.vertices", { count: draft.vertices.length })}</span>
             <Button type="button" size="xs" variant="secondary" disabled={!canFinish(draft)} onClick={props.onFinish}>
-              Finish
+              {t("draw.finish")}
             </Button>
             <Button type="button" size="xs" variant="ghost" onClick={props.onCancel}>
-              Cancel
+              {t("draw.cancel")}
             </Button>
           </div>
         )}
@@ -445,7 +439,7 @@ export function Sidebar(props: SidebarProps) {
     annotations: () => (
       <Section title={t("section.annotations", { count: collab.annotations.length })} key="annotations" className="flex-1">
         {collab.annotations.length === 0 ? (
-          <p className="text-muted-foreground text-xs">{access.draw ? "Nothing drawn yet. Pick a tool and click on the map." : "Nothing drawn yet."}</p>
+          <p className="text-muted-foreground text-xs">{access.draw ? t("annotations.emptyDraw") : t("annotations.empty")}</p>
         ) : (
           <ul className="space-y-0.5" data-testid="annotations">
             {collab.annotations.map((a) => (
@@ -524,47 +518,47 @@ export function Sidebar(props: SidebarProps) {
         <label className="flex items-center gap-2">
           <input type="checkbox" className="accent-primary" checked={props.showAircraft} onChange={(e) => props.onToggleAircraft(e.target.checked)} />
           <span>
-            Aircraft <span data-testid="aircraft-count">{aircraft}</span>
+            {t("air.aircraft")} <span data-testid="aircraft-count">{aircraft}</span>
           </span>
         </label>
         <p className="text-muted-foreground mt-1 text-xs" data-testid="air-scope">
-          {airRegions.includes("outside") ? "All regions" : airRegions.map(regionLabel).join(", ")}
+          {airRegions.includes("outside") ? t("air.allRegions") : airRegions.map(regionLabel).join(", ")}
         </p>
         {withheld > 0 ? (
           <p className="text-muted-foreground mt-1 text-xs" data-testid="withheld-count">
-            Details of {withheld} aircraft are above your clearance and withheld.
+            {t("air.withheld", { count: withheld })}
           </p>
         ) : null}
         <p className="text-muted-foreground my-1.5 text-xs" data-testid="feed-status">
-          {!feed.connected && (feed.problem ? `${feed.problem} Retrying. ` : "API unreachable, retrying. ")}
+          {!feed.connected && `${feed.problem ? t("air.retrying", { problem: feed.problem }) : t("air.unreachable")} `}
           {status && (
             <>
-              Source {status.source}: {status.state.replace("_", " ")}
-              {status.lastSuccessAt ? `, updated ${ago(now - status.lastSuccessAt)}` : ""}
+              {t("feed.source", { source: status.source, state: t(`feed.state.${status.state}`) })}
+              {status.lastSuccessAt ? `, ${t("feed.updated", { ago: since(now - status.lastSuccessAt) })}` : ""}
               {status.state !== "ok" && status.lastError ? `. ${status.lastError}` : ""}
             </>
           )}
         </p>
-        <p className="text-muted-foreground text-xs">Basemap: {props.basemap === "online" ? "OpenFreeMap" : "offline (bundled)"}</p>
+        <p className="text-muted-foreground text-xs">{t(props.basemap === "online" ? "basemap.online" : "basemap.offline")}</p>
         <ReplayControls replay={props.replay} />
       </Section>
     ),
     alerts: () => (
       <Section title={t("section.alerts", { count: feed.alerts.length + feed.anomalies.length })} key="alerts">
         {feed.alerts.length === 0 ? (
-          <p className="text-muted-foreground text-xs">No geofence alerts. Make an area a geofence to watch it.</p>
+          <p className="text-muted-foreground text-xs">{t("alerts.none")}</p>
         ) : (
-          <ul className="max-h-48 space-y-1 overflow-y-auto" data-testid="alerts" tabIndex={0} aria-label="Geofence alerts">
+          <ul className="max-h-48 space-y-1 overflow-y-auto" data-testid="alerts" tabIndex={0} aria-label={t("alerts.label")}>
             {feed.alerts.map((al) => (
               <li key={al.id} className="text-xs">
-                <Badge variant={al.severity === "critical" ? "destructive" : al.severity === "warning" ? "warning" : "secondary"} className="mr-1.5">
-                  {al.severity}
+                <Badge variant={al.severity === "critical" ? "destructive" : al.severity === "warning" ? "warning" : "secondary"} className="me-1.5">
+                  {t(`severity.${al.severity}`)}
                 </Badge>
                 <span className="text-muted-foreground">{portion(al.classification)} </span>
-                {al.track.callsign ?? al.track.id.toUpperCase()} entered {al.geofence.label || "an unnamed geofence"}
+                {t("alerts.entered", { track: al.track.callsign ?? al.track.id.toUpperCase(), geofence: al.geofence.label || t("alerts.unnamed") })}
                 <span className="text-muted-foreground">
                   {" "}
-                  · room {al.geofence.room} · {ago(now - al.time)}
+                  · {t("room.name", { name: al.geofence.room })} · {since(now - al.time)}
                 </span>
               </li>
             ))}
@@ -572,19 +566,19 @@ export function Sidebar(props: SidebarProps) {
         )}
         {feed.anomalies.length > 0 ? (
           <>
-            <p className="text-muted-foreground mt-2 mb-1 text-xs font-medium">Anomalies ({feed.anomalies.length})</p>
-            <ul className="max-h-48 space-y-1 overflow-y-auto" data-testid="anomalies" tabIndex={0} aria-label="Anomalies">
+            <p className="text-muted-foreground mt-2 mb-1 text-xs font-medium">{t("anomalies.title", { count: feed.anomalies.length })}</p>
+            <ul className="max-h-48 space-y-1 overflow-y-auto" data-testid="anomalies" tabIndex={0} aria-label={t("anomalies.label")}>
               {feed.anomalies.map((an) => (
                 <li key={an.id} className="text-xs" data-kind={an.kind}>
-                  <Badge variant={an.severity === "critical" ? "destructive" : an.severity === "warning" ? "warning" : "secondary"} className="mr-1.5">
-                    {an.severity}
+                  <Badge variant={an.severity === "critical" ? "destructive" : an.severity === "warning" ? "warning" : "secondary"} className="me-1.5">
+                    {t(`severity.${an.severity}`)}
                   </Badge>
                   <span className="text-muted-foreground">{portion(an.classification)} </span>
-                  {an.track ? `${an.track.callsign ?? an.track.id.toUpperCase()} ` : `Feed ${an.source} `}
-                  {ANOMALY_TEXT[an.kind]}
+                  {an.track ? `${an.track.callsign ?? an.track.id.toUpperCase()} ` : `${t("anomaly.feed", { source: an.source })} `}
+                  {t(`anomaly.${an.kind}`)}
                   <span className="text-muted-foreground">
                     {" "}
-                    · {an.detail} · {ago(now - an.time)}
+                    · {an.detail} · {since(now - an.time)}
                   </span>
                 </li>
               ))}
@@ -600,13 +594,13 @@ export function Sidebar(props: SidebarProps) {
           <label className="flex items-center gap-2">
             <input type="checkbox" className="accent-primary" checked={props.showQuakes} onChange={(e) => props.onToggleQuakes(e.target.checked)} />
             <span>
-              Earthquakes <span data-testid="quake-count">{quakes?.snapshot?.quakes.length ?? 0}</span>
+              {t("hazards.quakes")} <span data-testid="quake-count">{quakes?.snapshot?.quakes.length ?? 0}</span>
             </span>
           </label>
           <p className="text-muted-foreground my-1.5 text-xs" data-testid="quake-status">
             {quakes
-              ? `Source ${quakes.status.source}: ${quakes.status.state.replace("_", " ")}${quakes.status.lastSuccessAt ? `, updated ${ago(now - quakes.status.lastSuccessAt)}` : ""}`
-              : "No earthquake feed."}
+              ? `${t("feed.source", { source: quakes.status.source, state: t(`feed.state.${quakes.status.state}`) })}${quakes.status.lastSuccessAt ? `, ${t("feed.updated", { ago: since(now - quakes.status.lastSuccessAt) })}` : ""}`
+              : t("hazards.none")}
           </p>
         </Section>
       );
@@ -659,7 +653,7 @@ export function Sidebar(props: SidebarProps) {
               {operator.name}
             </div>
             <div className="text-muted-foreground text-xs" data-testid="profile">
-              {roleLabel(me.roles)} · {classificationLabel(me.clearance)} · {me.regions.map(regionLabel).join(", ") || "no regions"}
+              {roleLabel(me.roles)} · {classificationLabel(me.clearance)} · {me.regions.map(regionLabel).join(", ") || t("profile.noRegions")}
             </div>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
@@ -684,7 +678,7 @@ export function Sidebar(props: SidebarProps) {
               <Button asChild size="xs" variant="outline">
                 <a href={`/audit?room=${encodeURIComponent(room.name)}`} data-testid="audit-link">
                   <ScrollText />
-                  Audit log
+                  {t("audit.link")}
                 </a>
               </Button>
             ) : null}

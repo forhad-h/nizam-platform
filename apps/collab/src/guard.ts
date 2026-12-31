@@ -1,4 +1,4 @@
-import { ANNOTATIONS_KEY, canEditAnnotation, dominates, isLevel, type Level, type RoomAccess } from "@nizam/core";
+import { ANNOTATIONS_KEY, canEditAnnotation, COA_SUMMARIES_KEY, COAS_KEY, dominates, isLevel, type Level, type RoomAccess } from "@nizam/core";
 import * as Y from "yjs";
 
 /**
@@ -67,12 +67,37 @@ const settledLabel = (v: Value, range: LabelRange): Level => {
  *   raised to the layer's.
  */
 export function reviewUpdate(doc: Y.Doc, update: Uint8Array, author: Author, access: RoomAccess, range: LabelRange): Correction[] {
+  return reviewAnnotations(diffUpdate(doc, update), author, access, range);
+}
+
+/** The parts of a map document the server checks, as plain values. */
+export interface DocSnapshot {
+  annotations: Record<string, unknown>;
+  coas: Record<string, unknown>;
+  /** Each plan's summary text. */
+  summaries: Record<string, string>;
+}
+
+/** What the document holds before and after `update`, worked out on a scratch copy (the document itself is untouched). */
+export function diffUpdate(doc: Y.Doc, update: Uint8Array): { before: DocSnapshot; after: DocSnapshot } {
   const scratch = new Y.Doc({ gc: false });
   Y.applyUpdate(scratch, Y.encodeStateAsUpdate(doc));
-  const before = annotations(scratch).toJSON() as Record<string, unknown>;
+  const snap = (): DocSnapshot => ({
+    annotations: annotations(scratch).toJSON() as Record<string, unknown>,
+    coas: scratch.getMap<unknown>(COAS_KEY).toJSON() as Record<string, unknown>,
+    summaries: Object.fromEntries([...scratch.getMap<unknown>(COA_SUMMARIES_KEY).entries()].map(([id, t]) => [id, t instanceof Y.Text ? t.toString() : ""])),
+  });
+  const before = snap();
   Y.applyUpdate(scratch, update);
-  const after = annotations(scratch).toJSON() as Record<string, unknown>;
+  const after = snap();
   scratch.destroy();
+  return { before, after };
+}
+
+/** The annotation part of reviewUpdate, on a diff already worked out. */
+export function reviewAnnotations(diff: { before: DocSnapshot; after: DocSnapshot }, author: Author, access: RoomAccess, range: LabelRange): Correction[] {
+  const before = diff.before.annotations;
+  const after = diff.after.annotations;
 
   const corrections: Correction[] = [];
   for (const id of new Set([...Object.keys(before), ...Object.keys(after)])) {

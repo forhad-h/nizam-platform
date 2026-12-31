@@ -3,8 +3,8 @@ import type { Server } from "@hocuspocus/server";
 import { createTestIssuer, type TestIssuer } from "@nizam/auth/testing";
 import type { Authorizer } from "@nizam/authz";
 import { createStaticAuthorizer, createUnavailableAuthorizer } from "@nizam/authz/testing";
-import { addAnnotation, colorForId, dominates, isLevel, listAnnotations, peersFromAwareness, removeAnnotation, updateAnnotation } from "@nizam/core";
-import { createPool, listGeofences, migrate, type AuditEntry, type Pool } from "@nizam/db";
+import { addAnnotation, addCoa, colorForId, listCoas, updateCoa, dominates, isLevel, listAnnotations, peersFromAwareness, removeAnnotation, updateAnnotation } from "@nizam/core";
+import { decideCoa, createPool, listGeofences, migrate, type AuditEntry, type Pool } from "@nizam/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { ACCESS_CHECKS_UNAVAILABLE, ACCESS_REVOKED, MAP_STORAGE_UNAVAILABLE, SESSION_EXPIRED, createCollabServer } from "./server";
@@ -306,6 +306,30 @@ describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
     expect(labels(c.document)).toEqual(["Pin 2/Chen Wei"]);
     for (const x of [a, b, c]) x.provider.destroy();
   });
+
+  it("locks a plan under review against edits, and keeps who wrote a plan", async () => {
+    const name = freshDoc();
+    const b = connect(server, name, await bilal());
+    const c = connect(server, name, await chen());
+    await until(() => [b, c].every((x) => x.provider.isSynced), "sync");
+    const titles = (doc: Y.Doc) => listCoas(doc).map((p) => `${p.title}/${p.createdBy}`);
+
+    // Chen writes a plan claiming it is Bilal's: the server stamps Chen.
+    addCoa(c.document, { id: "plan-1", title: "Screen", createdBy: "Bilal Qureshi", createdById: "user-bilal" });
+    await until(() => titles(b.document).join() === "Screen/Chen Wei", "plan with its real author");
+    // A draft is shared: Bilal may edit it.
+    updateCoa(b.document, "plan-1", { title: "Screen the strait" });
+    await until(() => titles(c.document).join() === "Screen the strait/Chen Wei", "shared draft edit");
+
+    // Submitted for review (as the API records it): now locked.
+    await decideCoa(pool, { document: name, coaId: "plan-1", from: "draft", to: "under_review", actor: "chen", actorId: "user-chen", content: {}, digest: "x" });
+    await new Promise((r) => setTimeout(r, 1_100));
+    updateCoa(b.document, "plan-1", { title: "Changed after submitting" });
+    await settle();
+    for (const x of [b, c]) await until(() => titles(x.document).join() === "Screen the strait/Chen Wei", "edit put back");
+    expect(auditOf(name)).toContain("map.change bilal denied");
+    for (const x of [b, c]) x.provider.destroy();
+  }, 20_000);
 
   it("keeps annotations labelled above a room in layers only cleared operators can open", async () => {
     // Read and draw when cleared for the room or layer (as the Cerbos policies decide).

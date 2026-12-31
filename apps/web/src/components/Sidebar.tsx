@@ -11,8 +11,8 @@ import {
   type RoomAccess,
   type Severity,
 } from "@nizam/core";
-import { ChevronDown, Eye, History, LogOut, MapPin, MousePointer2, Pause, Pencil, Play, ScrollText, Shield, Spline, Square, Trash2 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { ChevronDown, Eye, Map as MapIcon, History, LogOut, MapPin, MousePointer2, Pause, Pencil, Play, ScrollText, Shield, Spline, Square, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -62,6 +62,11 @@ interface SidebarProps {
   collab: Collab;
   feed: TrackFeed;
   basemap: "online" | "offline";
+  /** The map tile package kept on this device (Plan 13), if any. */
+  tilePackage: { name: string; size: number } | null;
+  tileError: string | null;
+  onLoadTiles: (file: File) => void;
+  onRemoveTiles: () => void;
   mode: Mode;
   onMode: (mode: Mode) => void;
   draft: Draft | null;
@@ -282,6 +287,45 @@ function RoomSwitcher({ room, rooms }: { room: RoomInfo; rooms: RoomInfo[] }) {
         <p className="text-muted-foreground px-2 py-1 text-xs">{t("rooms.adhoc")}</p>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** Load a map tile package from this device, or remove the one kept (Plan 13). */
+function TilePackageControls(props: { pkg: { name: string; size: number } | null; error: string | null; onLoad: (file: File) => void; onRemove: () => void }) {
+  const { t } = useI18n();
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className="mt-1 space-y-1">
+      <div className="flex flex-wrap gap-1">
+        <Button type="button" size="xs" variant="outline" onClick={() => input.current?.click()}>
+          <MapIcon />
+          {props.pkg ? t("tiles.replace") : t("tiles.load")}
+        </Button>
+        {props.pkg ? (
+          <Button type="button" size="xs" variant="ghost" onClick={props.onRemove}>
+            {t("tiles.remove")}
+          </Button>
+        ) : null}
+        <input
+          ref={input}
+          type="file"
+          accept=".pmtiles"
+          className="hidden"
+          aria-label={t("tiles.file")}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) props.onLoad(f);
+          }}
+        />
+      </div>
+      <p className="text-muted-foreground text-[11px]">{props.pkg ? t("tiles.kept", { size: (props.pkg.size / 1_048_576).toFixed(1) }) : t("tiles.about")}</p>
+      {props.error ? (
+        <p role="alert" className="text-destructive text-[11px]" data-testid="tiles-error">
+          {props.error}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -544,7 +588,10 @@ export function Sidebar(props: SidebarProps) {
             </>
           )}
         </p>
-        <p className="text-muted-foreground text-xs">{t(props.basemap === "online" ? "basemap.online" : "basemap.offline")}</p>
+        <p className="text-muted-foreground text-xs" data-testid="basemap">
+          {props.tilePackage ? t("basemap.package", { name: props.tilePackage.name }) : t(props.basemap === "online" ? "basemap.online" : "basemap.offline")}
+        </p>
+        <TilePackageControls pkg={props.tilePackage} error={props.tileError} onLoad={props.onLoadTiles} onRemove={props.onRemoveTiles} />
         <ReplayControls replay={props.replay} />
       </Section>
     ),

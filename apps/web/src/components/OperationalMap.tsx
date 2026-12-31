@@ -19,6 +19,7 @@ import {
   type Quake,
   type RoomAccess,
   type Track,
+  planMoment,
 } from "@nizam/core";
 import {
   Map as MapLibreMap,
@@ -31,7 +32,7 @@ import {
   type MapLayerMouseEvent,
   type MapMouseEvent,
 } from "maplibre-gl";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatAltitude, formatHeading, formatSpeed } from "bayt-al-hikma/format";
 import { normalizeLon } from "bayt-al-hikma/geo";
 import { aircraftIcon, altitudeColor } from "@/lib/aircraft";
@@ -80,6 +81,21 @@ function installLayers(map: MapLibreMap) {
     source: "annotations",
     filter: ["==", ["get", "id"], ""],
     paint: { "line-color": "#ffffff", "line-width": 6, "line-opacity": 0.6 },
+  });
+  // The drawings of the plan phase being stepped through (Plan 11).
+  map.addLayer({
+    id: "annotations-phase",
+    type: "line",
+    source: "annotations",
+    filter: ["in", ["get", "id"], ["literal", []]],
+    paint: { "line-color": "#f4a261", "line-width": 8, "line-opacity": 0.75 },
+  });
+  map.addLayer({
+    id: "annotations-phase-point",
+    type: "circle",
+    source: "annotations",
+    filter: ["all", ["==", ["geometry-type"], "Point"], ["in", ["get", "id"], ["literal", []]]],
+    paint: { "circle-radius": 13, "circle-color": "#f4a261", "circle-opacity": 0.5 },
   });
   map.addLayer({
     id: "annotations-line",
@@ -305,6 +321,8 @@ function MapView({
   const [mode, setMode] = useState<Mode>("select");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Stepping through a plan's timeline (Plan 11): the map picks out that moment's drawings.
+  const [follow, setFollow] = useState<{ coaId: string; at: number } | null>(null);
   const [showAircraft, setShowAircraft] = useState(true);
   const [showQuakes, setShowQuakes] = useState(true);
 
@@ -583,6 +601,28 @@ function MapView({
     map.setFilter("annotations-selected", ["==", ["get", "id"], activeSelection ?? ""]);
   }, [activeSelection, styleVersion]);
 
+  // The drawings of the plan moment being stepped through: picked out on the map, which moves to show them.
+  const followCoa = follow ? coas.coas.find((c) => c.id === follow.coaId) : undefined;
+  const followIds = useMemo(() => {
+    if (!follow || !followCoa) return [];
+    return planMoment(followCoa, follow.at, new Set(collab.annotations.map((a) => a.id))).annotationIds;
+  }, [follow, followCoa, collab.annotations]);
+  const followKey = followIds.join(",");
+  useEffect(() => {
+    const map = mapRef.current;
+    if (styleVersion === 0 || !map?.getLayer("annotations-phase")) return;
+    const ids = followKey ? followKey.split(",") : [];
+    map.setFilter("annotations-phase", ["in", ["get", "id"], ["literal", ids]]);
+    map.setFilter("annotations-phase-point", ["all", ["==", ["geometry-type"], "Point"], ["in", ["get", "id"], ["literal", ids]]]);
+    if (!followKey) return;
+    const shown = new Set(followKey.split(","));
+    const coords = live.current.collab.annotations.filter((a) => shown.has(a.id)).flatMap((a) => a.coordinates);
+    if (coords.length === 0) return;
+    const lons = coords.map((c) => c[0]);
+    const lats = coords.map((c) => c[1]);
+    map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 80, maxZoom: 10, duration: 600 });
+  }, [followKey, styleVersion]);
+
 
   // Other operators' cursors.
   const cursors = useRef(new Map<number, Marker>());
@@ -692,6 +732,8 @@ function MapView({
         onToggleAircraft={setShowAircraft}
         replay={replay}
         coas={coas}
+        follow={follow}
+        onFollow={setFollow}
         analysis={analysis}
         bundles={bundles}
         offline={offline || auth.status === "offline"}

@@ -240,6 +240,18 @@ const en = {
   "audit.none": "No entries.",
   "audit.noneFor": "No entries for {name}.",
   "audit.older": "Load older entries",
+  "coa.phaseLink": "Link selected",
+  "coa.phaseUnlink": "Unlink {name} from this phase",
+  "coa.phaseUsesPlan": "Uses the plan's drawings",
+  "coa.step": "Step through",
+  "coa.stepStop": "Stop",
+  "coa.stepPrev": "Previous phase",
+  "coa.stepNext": "Next phase",
+  "coa.stepTime": "Moment in the plan",
+  "coa.stepActive": "Under way: {phases}.",
+  "coa.stepShownOne": "1 drawing picked out on the map.",
+  "coa.stepBetween": "No phase under way.",
+  "coa.stepShown": "{count} drawings picked out on the map.",
 } as const;
 export type MessageKey = keyof typeof en;
 
@@ -476,6 +488,18 @@ const ar: Partial<Record<MessageKey, string>> = {
   "audit.none": "لا إدخالات.",
   "audit.noneFor": "لا إدخالات لـ {name}.",
   "audit.older": "تحميل إدخالات أقدم",
+  "coa.phaseLink": "ربط المحدد",
+  "coa.phaseUnlink": "إلغاء ربط {name} بهذه المرحلة",
+  "coa.phaseUsesPlan": "تستخدم رسوم الخطة",
+  "coa.step": "التنقل عبر الخطة",
+  "coa.stepStop": "إيقاف",
+  "coa.stepPrev": "المرحلة السابقة",
+  "coa.stepNext": "المرحلة التالية",
+  "coa.stepTime": "لحظة في الخطة",
+  "coa.stepActive": "قيد التنفيذ: {phases}.",
+  "coa.stepShownOne": "رسم واحد مميز على الخريطة.",
+  "coa.stepBetween": "لا مرحلة قيد التنفيذ.",
+  "coa.stepShown": "{count} من الرسوم مميزة على الخريطة.",
 };
 
 const MESSAGES: Record<Locale, Partial<Record<MessageKey, string>>> = { en, ar };

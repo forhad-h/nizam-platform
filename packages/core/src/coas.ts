@@ -22,6 +22,8 @@ export const phaseSchema = z.object({
   chance: z.number().min(0).max(1).optional(),
   /** For wargaming: how far it may run over, as a share of its planned length (0.5 = up to half as long again; unset means on time). */
   slip: z.number().min(0).max(3).optional(),
+  /** The drawings this phase uses, shown when stepping through the plan's timeline (unset: the plan's own). */
+  annotationIds: z.array(z.string().max(64)).max(200).optional(),
 });
 export type Phase = z.infer<typeof phaseSchema>;
 
@@ -153,4 +155,30 @@ export async function coaDigest(coa: Coa): Promise<string> {
 export function coaSpan(coa: Pick<CoaRecord, "phases">): { start: number; end: number } | null {
   if (coa.phases.length === 0) return null;
   return { start: Math.min(...coa.phases.map((p) => p.start)), end: Math.max(...coa.phases.map((p) => p.end)) };
+}
+
+/** What a plan shows at one moment of its timeline: the phases under way and the drawings they use. */
+export interface PlanMoment {
+  at: number;
+  /** Phases under way at `at` (start <= at < end), in plan order. */
+  active: Phase[];
+  /** The drawings to show: those of the active phases, or the plan's own when none of them names any. Empty between phases. */
+  annotationIds: string[];
+}
+
+/**
+ * Steps through a plan's timeline (Plan 11): which phases are under way at a
+ * moment and which drawings the map should pick out. Drawings that no longer
+ * exist are left out when `existing` is given.
+ */
+export function planMoment(coa: Pick<CoaRecord, "phases" | "annotationIds">, at: number, existing?: ReadonlySet<string>): PlanMoment {
+  const active = coa.phases.filter((p) => p.start <= at && at < p.end);
+  const named = [...new Set(active.flatMap((p) => p.annotationIds ?? []))];
+  const ids = active.length === 0 ? [] : named.length > 0 ? named : [...coa.annotationIds];
+  return { at, active, annotationIds: existing ? ids.filter((id) => existing.has(id)) : ids };
+}
+
+/** The moments worth stopping at: each phase's start, in time order, for next/previous buttons. */
+export function planStops(coa: Pick<CoaRecord, "phases">): number[] {
+  return [...new Set(coa.phases.map((p) => p.start))].sort((a, b) => a - b);
 }

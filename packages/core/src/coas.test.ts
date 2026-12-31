@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { addCoa, coaDigest, coaSpan, listCoas, removeCoa, setCoaSummary, transitionFor, updateCoa } from "./coas";
+import { addCoa, coaDigest, coaSpan, listCoas, planMoment, planStops, removeCoa, setCoaSummary, transitionFor, updateCoa } from "./coas";
 
 describe("courses of action", () => {
   it("adds, edits and removes a plan with its summary", () => {
@@ -45,5 +45,39 @@ describe("courses of action", () => {
     expect(transitionFor("draft", "approved")).toBeNull();
     expect(coaSpan({ phases: [{ id: "a", name: "", start: 5, end: 9 }, { id: "b", name: "", start: 2, end: 7 }] })).toEqual({ start: 2, end: 9 });
     expect(coaSpan({ phases: [] })).toBeNull();
+  });
+});
+
+describe("stepping through a plan's timeline", () => {
+  const h = 3_600_000;
+  const plan = {
+    annotationIds: ["staging", "route"],
+    phases: [
+      { id: "a", name: "Move", start: 0, end: 2 * h, annotationIds: ["route"] },
+      { id: "b", name: "Hold", start: h, end: 3 * h, annotationIds: ["staging", "gone"] },
+      { id: "c", name: "Return", start: 4 * h, end: 5 * h },
+    ],
+  };
+
+  it("shows the drawings of the phases under way", () => {
+    expect(planMoment(plan, 30 * 60_000).annotationIds).toEqual(["route"]);
+    const both = planMoment(plan, 1.5 * h);
+    expect(both.active.map((p) => p.name)).toEqual(["Move", "Hold"]);
+    expect(both.annotationIds).toEqual(["route", "staging", "gone"]);
+  });
+
+  it("falls back to the plan's drawings when a phase names none, and shows nothing between phases", () => {
+    expect(planMoment(plan, 4.5 * h).annotationIds).toEqual(["staging", "route"]);
+    expect(planMoment(plan, 3.5 * h)).toEqual({ at: 3.5 * h, active: [], annotationIds: [] });
+    // A phase ends at its end time.
+    expect(planMoment(plan, 5 * h).active).toEqual([]);
+  });
+
+  it("leaves out drawings that were removed", () => {
+    expect(planMoment(plan, 1.5 * h, new Set(["route", "staging"])).annotationIds).toEqual(["route", "staging"]);
+  });
+
+  it("stops at each phase's start, in order", () => {
+    expect(planStops({ phases: [plan.phases[2]!, plan.phases[0]!, plan.phases[1]!] })).toEqual([0, h, 4 * h]);
   });
 });

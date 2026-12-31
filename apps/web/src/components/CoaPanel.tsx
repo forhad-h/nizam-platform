@@ -1,7 +1,7 @@
 "use client";
 
-import { addCoa, coaSpan, removeCoa, setCoaSummary, updateCoa, type Coa, type CoaStatus, type Phase, type RoomAccess } from "@nizam/core";
-import { Link2, Plus, Trash2, X } from "lucide-react";
+import { addCoa, coaSpan, planMoment, planStops, removeCoa, setCoaSummary, updateCoa, type Coa, type CoaStatus, type Phase, type RoomAccess } from "@nizam/core";
+import { ChevronLeft, ChevronRight, Footprints, Link2, Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import type * as Y from "yjs";
 import { Badge } from "@/components/ui/badge";
@@ -33,6 +33,9 @@ export interface CoaPanelProps {
   annotations: ReadonlyArray<{ id: string; label: string; kind: string }>;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  /** Stepping through a plan's timeline: which plan and the moment shown, or null. */
+  follow: { coaId: string; at: number } | null;
+  onFollow: (follow: { coaId: string; at: number } | null) => void;
 }
 
 /**
@@ -41,7 +44,7 @@ export interface CoaPanelProps {
  * room supervisors approve or reject what someone else submitted. A plan under
  * review or approved is locked here; if it changes anyway, it says so.
  */
-export function CoaPanel({ doc, coas, access, me, annotations, selectedId, onSelect }: CoaPanelProps) {
+export function CoaPanel({ doc, coas, access, me, annotations, selectedId, onSelect, follow, onFollow }: CoaPanelProps) {
   const { t } = useI18n();
   const [openId, setOpenId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -55,7 +58,10 @@ export function CoaPanel({ doc, coas, access, me, annotations, selectedId, onSel
             <button
               type="button"
               className={`flex w-full items-center gap-2 rounded px-1 py-0.5 text-left text-sm hover:bg-accent ${c.id === openId ? "bg-accent" : ""}`}
-              onClick={() => setOpenId(c.id === openId ? null : c.id)}
+              onClick={() => {
+                setOpenId(c.id === openId ? null : c.id);
+                if (follow) onFollow(null);
+              }}
             >
               <span className="min-w-0 flex-1 truncate">{c.title || t("coa.untitled")}</span>
               <Badge variant={STATUS_TONE[coas.statusOf(c.id)]} data-testid="coa-status">
@@ -77,7 +83,26 @@ export function CoaPanel({ doc, coas, access, me, annotations, selectedId, onSel
           {t("coa.new")}
         </Button>
       ) : null}
-      {open ? <CoaEditor key={open.id} doc={doc} coa={open} coas={coas} access={access} me={me} annotations={annotations} selectedId={selectedId} onSelect={onSelect} setMessage={setMessage} onRemoved={() => setOpenId(null)} /> : null}
+      {open ? (
+        <CoaEditor
+          key={open.id}
+          doc={doc}
+          coa={open}
+          coas={coas}
+          access={access}
+          me={me}
+          annotations={annotations}
+          selectedId={selectedId}
+          onSelect={onSelect}
+          follow={follow}
+          onFollow={onFollow}
+          setMessage={setMessage}
+          onRemoved={() => {
+            setOpenId(null);
+            onFollow(null);
+          }}
+        />
+      ) : null}
       {message || coas.error ? (
         <p role="alert" className="text-destructive text-xs">
           {message ?? coas.error}
@@ -89,7 +114,8 @@ export function CoaPanel({ doc, coas, access, me, annotations, selectedId, onSel
 
 function CoaEditor(props: CoaPanelProps & { coa: Coa; setMessage: (m: string | null) => void; onRemoved: () => void }) {
   const { t, locale } = useI18n();
-  const { doc, coa, coas, access, me, annotations, selectedId, onSelect, setMessage } = props;
+  const { doc, coa, coas, access, me, annotations, selectedId, onSelect, setMessage, onFollow } = props;
+  const following = props.follow?.coaId === coa.id ? props.follow : null;
   const status = coas.statusOf(coa.id);
   const decision = coas.decisions[coa.id];
   const editable = access.draw && (status === "draft" || status === "rejected");
@@ -153,6 +179,39 @@ function CoaEditor(props: CoaPanelProps & { coa: Coa; setMessage: (m: string | n
                 aria-label={t("coa.phaseEnd")}
                 onChange={(e) => e.target.value && setPhases(coa.phases.map((x, j) => (j === i ? { ...x, end: fromLocalInput(e.target.value) } : x)))}
               />
+            </div>
+            <div className="text-muted-foreground col-span-2 flex flex-wrap items-center gap-1 text-[11px]" data-testid="phase-drawings">
+              {(p.annotationIds ?? []).map((id) => (
+                <span key={id} className="inline-flex items-center gap-0.5 rounded border px-1">
+                  <button type="button" className="hover:underline" onClick={() => onSelect(id)}>
+                    {label(id)}
+                  </button>
+                  {editable ? (
+                    <button
+                      type="button"
+                      aria-label={t("coa.phaseUnlink", { name: label(id) })}
+                      onClick={() => setPhases(coa.phases.map((x, j) => (j === i ? { ...x, annotationIds: (x.annotationIds ?? []).filter((y) => y !== id) } : x)))}
+                    >
+                      <X className="size-3" />
+                    </button>
+                  ) : null}
+                </span>
+              ))}
+              {editable ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  className="h-5 px-1 text-[11px]"
+                  disabled={!selectedId || (p.annotationIds ?? []).includes(selectedId)}
+                  onClick={() => selectedId && setPhases(coa.phases.map((x, j) => (j === i ? { ...x, annotationIds: [...(x.annotationIds ?? []), selectedId] } : x)))}
+                >
+                  <Link2 />
+                  {t("coa.phaseLink")}
+                </Button>
+              ) : (p.annotationIds ?? []).length === 0 ? (
+                <span>{t("coa.phaseUsesPlan")}</span>
+              ) : null}
             </div>
             <div className="text-muted-foreground col-span-2 flex items-center gap-1 text-[11px]">
               <label className="flex items-center gap-1">
@@ -225,6 +284,7 @@ function CoaEditor(props: CoaPanelProps & { coa: Coa; setMessage: (m: string | n
               <span>{when(span.start)}</span>
               <span>{when(span.end)}</span>
             </div>
+            <PlanStepper coa={coa} span={span} existing={new Set(annotations.map((a) => a.id))} at={following?.at ?? null} onAt={(at) => onFollow(at === null ? null : { coaId: coa.id, at })} />
           </div>
         ) : null}
       </div>
@@ -322,6 +382,64 @@ function CoaEditor(props: CoaPanelProps & { coa: Coa; setMessage: (m: string | n
         ) : null}
       </div>
       {mineToDecide && access.admin ? <p className="text-muted-foreground text-xs">{t("coa.notYours")}</p> : null}
+    </div>
+  );
+}
+
+/**
+ * Steps through a plan's timeline (Plan 11): a slider over the plan's span
+ * and buttons from one phase's start to the next. The map picks out the
+ * drawings of the phases under way at the moment shown.
+ */
+function PlanStepper(props: { coa: Coa; span: { start: number; end: number }; existing: ReadonlySet<string>; at: number | null; onAt: (at: number | null) => void }) {
+  const { coa, span, existing, at, onAt } = props;
+  const { t, locale } = useI18n();
+  const stops = planStops(coa);
+  if (at === null) {
+    return (
+      <Button type="button" size="xs" variant="outline" data-testid="plan-step-start" onClick={() => onAt(stops[0] ?? span.start)}>
+        <Footprints />
+        {t("coa.step")}
+      </Button>
+    );
+  }
+  const moment = planMoment(coa, at, existing);
+  const total = Math.max(1, span.end - span.start);
+  const prev = [...stops].reverse().find((s) => s < at);
+  const next = stops.find((s) => s > at);
+  return (
+    <div className="space-y-1 rounded-md border border-amber-500/60 p-1.5" data-testid="plan-stepper">
+      <div className="relative h-1.5">
+        <div className="absolute inset-y-0 w-0.5 bg-amber-500" style={{ left: `${((at - span.start) / total) * 100}%` }} />
+      </div>
+      <input
+        type="range"
+        className="accent-primary w-full"
+        min={span.start}
+        max={span.end - 1}
+        step={60_000}
+        value={at}
+        aria-label={t("coa.stepTime")}
+        onChange={(e) => onAt(Number(e.target.value))}
+      />
+      <div className="flex items-center gap-1">
+        <Button type="button" size="xs" variant="ghost" aria-label={t("coa.stepPrev")} disabled={prev === undefined} onClick={() => prev !== undefined && onAt(prev)}>
+          <ChevronLeft className="rtl:rotate-180" />
+        </Button>
+        <span className="flex-1 text-center text-[11px] tabular-nums" data-testid="plan-step-time">
+          {dateTime(locale, at)}
+        </span>
+        <Button type="button" size="xs" variant="ghost" aria-label={t("coa.stepNext")} disabled={next === undefined} onClick={() => next !== undefined && onAt(next)}>
+          <ChevronRight className="rtl:rotate-180" />
+        </Button>
+        <Button type="button" size="xs" variant="secondary" onClick={() => onAt(null)}>
+          {t("coa.stepStop")}
+        </Button>
+      </div>
+      <p className="text-[11px]" data-testid="plan-step-phases">
+        {moment.active.length > 0 ? t("coa.stepActive", { phases: moment.active.map((p) => p.name).join(", ") }) : t("coa.stepBetween")}
+        {moment.annotationIds.length > 0 ? ` ${moment.annotationIds.length === 1 ? t("coa.stepShownOne") : t("coa.stepShown", { count: moment.annotationIds.length })}` : ""}
+      </p>
     </div>
   );
 }

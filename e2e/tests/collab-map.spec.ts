@@ -490,6 +490,45 @@ test("a course of action is written together, submitted, and approved by a super
   await expect(author.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
 });
 
+test("stepping through a plan's timeline picks out each phase's drawings on the map", async ({ browser }) => {
+  const url = roomUrl();
+  const page = await openPage(browser);
+  await signIn(page, url, "amira");
+  await expect(page.getByTestId("collab-status")).toHaveText("Live");
+
+  // Two points: where the team gathers, and where it goes.
+  for (const [x, label] of [[0.4, "Staging"], [0.6, "Objective"]] as const) {
+    await page.keyboard.press("p");
+    await clickMap(page, x, 0.5);
+    await page.keyboard.press("Escape");
+    await page.getByText("Untitled point").click();
+    await page.getByLabel("Label").fill(label);
+    await page.getByLabel("Label").press("Enter");
+  }
+
+  await page.getByRole("button", { name: "New plan" }).click();
+  await page.getByLabel("Plan title").fill("Two steps");
+  await page.getByRole("button", { name: "Add phase" }).click();
+  await page.getByRole("button", { name: "Add phase" }).click();
+  // Objective is still selected: it goes with the second phase; then Staging with the first.
+  const phases = page.getByTestId("phase-drawings");
+  await phases.nth(1).getByRole("button", { name: "Link selected" }).click();
+  await page.getByTestId("annotations").getByText("Staging").click();
+  await phases.nth(0).getByRole("button", { name: "Link selected" }).click();
+  await expect(phases.nth(0)).toContainText("Staging");
+  await expect(phases.nth(1)).toContainText("Objective");
+
+  await page.getByTestId("plan-step-start").click();
+  await expect(page.getByTestId("plan-step-phases")).toHaveText("Under way: Phase 1. 1 drawing picked out on the map.");
+  await page.getByRole("button", { name: "Next phase" }).click();
+  await expect(page.getByTestId("plan-step-phases")).toHaveText("Under way: Phase 2. 1 drawing picked out on the map.");
+  await expect(page.getByRole("button", { name: "Next phase" })).toBeDisabled();
+  await page.getByRole("button", { name: "Previous phase" }).click();
+  await expect(page.getByTestId("plan-step-phases")).toContainText("Phase 1");
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(page.getByTestId("plan-step-start")).toBeVisible();
+});
+
 test("replay keeps the map as it stood: a drawing removed later is still there before its removal", async ({ browser }) => {
   const url = roomUrl();
   const room = new URL(url, "http://localhost").searchParams.get("room")!;

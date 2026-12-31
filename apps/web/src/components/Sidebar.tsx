@@ -90,6 +90,9 @@ interface SidebarProps {
   replay: Replay;
   /** The room's courses of action (Plan 11). */
   coas: Coas;
+  /** Stepping through a plan's timeline (Plan 11): which plan, and the moment shown; null when not. */
+  follow: { coaId: string; at: number } | null;
+  onFollow: (follow: { coaId: string; at: number } | null) => void;
   /** Scores and wargames of the room's plans (Plan 12). */
   analysis: Analysis;
   /** No network: the room's details and sign-in come from what this device kept (Plan 13). */
@@ -471,6 +474,8 @@ export function Sidebar(props: SidebarProps) {
           annotations={collab.annotations.filter((a) => !a.layer).map((a) => ({ id: a.id, label: a.label, kind: KIND_LABEL[a.kind] }))}
           selectedId={props.selectedId}
           onSelect={(id) => props.onSelect(id)}
+          follow={props.follow}
+          onFollow={props.onFollow}
         />
       </Section>
     ),

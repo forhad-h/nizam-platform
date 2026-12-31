@@ -495,7 +495,7 @@ export function Sidebar(props: SidebarProps) {
     supervision: () => (
       <Section title={t("section.supervision")} key="supervision">
         <div className="space-y-2" data-testid="supervision">
-          <p className="text-muted-foreground text-xs">You can change or remove anyone&apos;s annotations in this room.</p>
+          <p className="text-muted-foreground text-xs">{t("supervision.about")}</p>
           <Button
             type="button"
             size="xs"
@@ -503,11 +503,11 @@ export function Sidebar(props: SidebarProps) {
             className="border-destructive/60 text-destructive"
             disabled={administered === 0}
             onClick={() => {
-              if (window.confirm(`Remove all ${administered} annotations from room ${room.name} for everyone?`)) props.onClearAll();
+              if (window.confirm(t("supervision.confirmClear", { count: administered, room: room.name }))) props.onClearAll();
             }}
           >
             <Trash2 />
-            Clear the map
+            {t("supervision.clear")}
           </Button>
           <BundlePanel bundles={props.bundles} />
         </div>

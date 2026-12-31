@@ -4,9 +4,11 @@ import { Download, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Bundles } from "@/lib/useBundles";
+import { dateTime, useI18n } from "@/lib/i18n";
 
 /** Export and import of signed bundles for moving a room across an air gap (Plan 14); supervisors only. */
 export function BundlePanel({ bundles }: { bundles: Bundles }) {
+  const { t, locale } = useI18n();
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [hours, setHours] = useState(1);
@@ -25,31 +27,31 @@ export function BundlePanel({ bundles }: { bundles: Bundles }) {
 
   return (
     <div className="space-y-1.5 border-t pt-2" data-testid="bundles">
-      <div className="text-muted-foreground text-xs font-medium">Air-gap transfer</div>
-      <p className="text-muted-foreground text-[11px]">A bundle is signed by this site and holds this room&apos;s map and the classified layers you may open. Handle the file at its marking.</p>
+      <div className="text-muted-foreground text-xs font-medium">{t("bundle.title")}</div>
+      <p className="text-muted-foreground text-[11px]">{t("bundle.about")}</p>
       <label className="text-muted-foreground flex items-center gap-1 text-[11px]">
-        Aircraft history
-        <select className="border-input bg-background h-6 rounded border px-0.5" value={hours} aria-label="Aircraft history to include" onChange={(e) => setHours(Number(e.target.value))}>
-          <option value={0}>none</option>
-          <option value={1}>last hour</option>
-          <option value={6}>last 6 hours</option>
+        {t("bundle.history")}
+        <select className="border-input bg-background h-6 rounded border px-0.5" value={hours} aria-label={t("bundle.historyLabel")} onChange={(e) => setHours(Number(e.target.value))}>
+          <option value={0}>{t("bundle.none")}</option>
+          <option value={1}>{t("bundle.lastHour")}</option>
+          <option value={6}>{t("bundle.last6")}</option>
         </select>
       </label>
       <div className="flex flex-wrap gap-1">
         <Button type="button" size="xs" variant="outline" disabled={busy} onClick={() => void run(() => bundles.exportRoom(hours))}>
           <Download />
-          Export this room
+          {t("bundle.export")}
         </Button>
         <Button type="button" size="xs" variant="outline" disabled={busy} onClick={() => file.current?.click()}>
           <Upload />
-          Import a bundle
+          {t("bundle.import")}
         </Button>
         <input
           ref={file}
           type="file"
           accept="application/json,.json"
           className="hidden"
-          aria-label="Bundle file"
+          aria-label={t("bundle.file")}
           onChange={(e) => {
             const f = e.target.files?.[0];
             e.target.value = "";
@@ -60,21 +62,21 @@ export function BundlePanel({ bundles }: { bundles: Bundles }) {
       {s ? (
         <div className="space-y-1 rounded-md border p-1.5 text-xs" data-testid="bundle-summary">
           <p>
-            Signed by <strong>{s.signedBy}</strong>: room {s.room}, exported by {s.exportedBy} on {new Date(s.exportedAt).toLocaleString()}, marked <strong>{s.classification}</strong>.
+            {t("bundle.signedBy")} <strong>{s.signedBy}</strong>: {t("bundle.exported", { room: s.room, by: s.exportedBy, at: dateTime(locale, s.exportedAt) })} <strong>{s.classification}</strong>.
           </p>
           <p className="text-muted-foreground">
-            Holds: {s.documents.map((d) => d.level).join(", ")} map{s.documents.length > 1 ? "s" : ""}
+            {t(s.documents.length > 1 ? "bundle.holdsMany" : "bundle.holdsOne", { levels: s.documents.map((d) => d.level).join(", ") })}
             {s.tracks
-              ? `, and ${s.tracks.count.toLocaleString("en")} aircraft reports from ${new Date(s.tracks.from).toLocaleString()} to ${new Date(s.tracks.to).toLocaleString()}${s.tracks.truncated ? " (the oldest were left out)" : ""}`
+              ? t(s.tracks.truncated ? "bundle.tracksTruncated" : "bundle.tracks", { count: s.tracks.count.toLocaleString(locale === "en" ? "en" : locale), from: dateTime(locale, s.tracks.from), to: dateTime(locale, s.tracks.to) })
               : ""}
-            . Shapes you merge count as yours here.
+            {t("bundle.yours")}
           </p>
           <div className="flex gap-1">
             <Button type="button" size="xs" disabled={busy} onClick={() => void run(bundles.merge)}>
-              Merge into this room
+              {t("bundle.merge")}
             </Button>
             <Button type="button" size="xs" variant="ghost" onClick={bundles.clear}>
-              Cancel
+              {t("bundle.cancel")}
             </Button>
           </div>
         </div>

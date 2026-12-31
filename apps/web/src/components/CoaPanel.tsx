@@ -8,8 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Coas } from "@/lib/useCoas";
+import { dateTime, useI18n } from "@/lib/i18n";
 
-const STATUS_LABEL: Record<CoaStatus, string> = { draft: "draft", under_review: "under review", approved: "approved", rejected: "rejected" };
 const STATUS_TONE: Record<CoaStatus, "secondary" | "warning" | "success" | "destructive"> = {
   draft: "secondary",
   under_review: "warning",
@@ -42,6 +42,7 @@ export interface CoaPanelProps {
  * review or approved is locked here; if it changes anyway, it says so.
  */
 export function CoaPanel({ doc, coas, access, me, annotations, selectedId, onSelect }: CoaPanelProps) {
+  const { t } = useI18n();
   const [openId, setOpenId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const open = coas.coas.find((c) => c.id === openId) ?? null;
@@ -56,24 +57,24 @@ export function CoaPanel({ doc, coas, access, me, annotations, selectedId, onSel
               className={`flex w-full items-center gap-2 rounded px-1 py-0.5 text-left text-sm hover:bg-accent ${c.id === openId ? "bg-accent" : ""}`}
               onClick={() => setOpenId(c.id === openId ? null : c.id)}
             >
-              <span className="min-w-0 flex-1 truncate">{c.title || "Untitled plan"}</span>
+              <span className="min-w-0 flex-1 truncate">{c.title || t("coa.untitled")}</span>
               <Badge variant={STATUS_TONE[coas.statusOf(c.id)]} data-testid="coa-status">
-                {STATUS_LABEL[coas.statusOf(c.id)]}
+                {t(`coa.status.${coas.statusOf(c.id)}`)}
               </Badge>
             </button>
           </li>
         ))}
-        {coas.coas.length === 0 ? <li className="text-muted-foreground text-xs">No plans in this room yet.</li> : null}
+        {coas.coas.length === 0 ? <li className="text-muted-foreground text-xs">{t("coa.none")}</li> : null}
       </ul>
       {access.draw ? (
         <Button
           type="button"
           size="xs"
           variant="outline"
-          onClick={() => setOpenId(addCoa(doc, { title: "Untitled plan", createdBy: me.name, createdById: me.sub }).id)}
+          onClick={() => setOpenId(addCoa(doc, { title: t("coa.untitled"), createdBy: me.name, createdById: me.sub }).id)}
         >
           <Plus />
-          New plan
+          {t("coa.new")}
         </Button>
       ) : null}
       {open ? <CoaEditor key={open.id} doc={doc} coa={open} coas={coas} access={access} me={me} annotations={annotations} selectedId={selectedId} onSelect={onSelect} setMessage={setMessage} onRemoved={() => setOpenId(null)} /> : null}
@@ -87,6 +88,7 @@ export function CoaPanel({ doc, coas, access, me, annotations, selectedId, onSel
 }
 
 function CoaEditor(props: CoaPanelProps & { coa: Coa; setMessage: (m: string | null) => void; onRemoved: () => void }) {
+  const { t, locale } = useI18n();
   const { doc, coa, coas, access, me, annotations, selectedId, onSelect, setMessage } = props;
   const status = coas.statusOf(coa.id);
   const decision = coas.decisions[coa.id];
@@ -94,40 +96,41 @@ function CoaEditor(props: CoaPanelProps & { coa: Coa; setMessage: (m: string | n
   const span = coaSpan(coa);
   const label = (id: string) => {
     const a = annotations.find((x) => x.id === id);
-    return a ? a.label || `Unnamed ${a.kind}` : "a drawing that was removed";
+    return a ? a.label || t("coa.unnamed", { kind: a.kind }) : t("coa.removedDrawing");
   };
   const decide = async (to: CoaStatus, askNote = false) => {
-    const note = askNote ? (window.prompt("A note for the record (optional)") ?? undefined) : undefined;
+    const note = askNote ? (window.prompt(t("coa.notePrompt")) ?? undefined) : undefined;
     setMessage(await coas.decide(coa.id, status, to, note));
   };
   const setPhases = (phases: Phase[]) => updateCoa(doc, coa.id, { phases });
   const mineToDecide = decision?.status === "under_review" && decision.actorId === me.sub;
+  const when = (at: number) => dateTime(locale, at);
 
   return (
     <div className="space-y-2 rounded-md border p-2" data-testid="coa-editor">
-      <Input value={coa.title} disabled={!editable} onChange={(e) => updateCoa(doc, coa.id, { title: e.target.value })} aria-label="Plan title" className="h-7 text-sm" />
+      <Input value={coa.title} disabled={!editable} onChange={(e) => updateCoa(doc, coa.id, { title: e.target.value })} aria-label={t("coa.title")} className="h-7 text-sm" />
       <textarea
         className="border-input bg-background min-h-20 w-full rounded-md border p-1.5 text-xs"
         value={coa.summary}
         disabled={!editable}
-        placeholder="What the plan is, who does what, and why."
+        placeholder={t("coa.summaryHint")}
         onChange={(e) => setCoaSummary(doc, coa.id, e.target.value)}
-        aria-label="Plan summary"
+        aria-label={t("coa.summary")}
       />
 
       <div className="space-y-1">
-        <div className="text-muted-foreground text-xs font-medium">Phases</div>
+        <div className="text-muted-foreground text-xs font-medium">{t("coa.phases")}</div>
         {coa.phases.map((p, i) => (
           <div key={p.id} className="grid grid-cols-[1fr_auto] gap-1">
             <Input
               value={p.name}
               disabled={!editable}
-              aria-label="Phase name"
+              aria-label={t("coa.phaseName")}
               className="h-6 text-xs"
               onChange={(e) => setPhases(coa.phases.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
             />
             {editable ? (
-              <Button type="button" size="xs" variant="ghost" aria-label="Remove phase" onClick={() => setPhases(coa.phases.filter((_, j) => j !== i))}>
+              <Button type="button" size="xs" variant="ghost" aria-label={t("coa.removePhase")} onClick={() => setPhases(coa.phases.filter((_, j) => j !== i))}>
                 <X />
               </Button>
             ) : (
@@ -139,7 +142,7 @@ function CoaEditor(props: CoaPanelProps & { coa: Coa; setMessage: (m: string | n
                 className="border-input bg-background h-6 min-w-0 flex-1 rounded border px-1 text-[11px]"
                 value={toLocalInput(p.start)}
                 disabled={!editable}
-                aria-label="Phase start"
+                aria-label={t("coa.phaseStart")}
                 onChange={(e) => e.target.value && setPhases(coa.phases.map((x, j) => (j === i ? { ...x, start: fromLocalInput(e.target.value) } : x)))}
               />
               <input
@@ -147,13 +150,13 @@ function CoaEditor(props: CoaPanelProps & { coa: Coa; setMessage: (m: string | n
                 className="border-input bg-background h-6 min-w-0 flex-1 rounded border px-1 text-[11px]"
                 value={toLocalInput(p.end)}
                 disabled={!editable}
-                aria-label="Phase end"
+                aria-label={t("coa.phaseEnd")}
                 onChange={(e) => e.target.value && setPhases(coa.phases.map((x, j) => (j === i ? { ...x, end: fromLocalInput(e.target.value) } : x)))}
               />
             </div>
             <div className="text-muted-foreground col-span-2 flex items-center gap-1 text-[11px]">
               <label className="flex items-center gap-1">
-                Chance it works
+                {t("coa.chance")}
                 <input
                   type="number"
                   min={0}
@@ -162,7 +165,7 @@ function CoaEditor(props: CoaPanelProps & { coa: Coa; setMessage: (m: string | n
                   className="border-input bg-background h-6 w-12 rounded border px-1"
                   value={Math.round((p.chance ?? 1) * 100)}
                   disabled={!editable}
-                  aria-label="Chance it works (%)"
+                  aria-label={t("coa.chancePct")}
                   onChange={(e) => {
                     const v = Math.min(100, Math.max(0, Number(e.target.value)));
                     if (Number.isFinite(v)) setPhases(coa.phases.map((x, j) => (j === i ? { ...x, chance: v / 100 } : x)));
@@ -171,7 +174,7 @@ function CoaEditor(props: CoaPanelProps & { coa: Coa; setMessage: (m: string | n
                 %
               </label>
               <label className="flex items-center gap-1">
-                may run over
+                {t("coa.slip")}
                 <input
                   type="number"
                   min={0}
@@ -180,7 +183,7 @@ function CoaEditor(props: CoaPanelProps & { coa: Coa; setMessage: (m: string | n
                   className="border-input bg-background h-6 w-12 rounded border px-1"
                   value={Math.round((p.slip ?? 0) * 100)}
                   disabled={!editable}
-                  aria-label="May run over (%)"
+                  aria-label={t("coa.slipPct")}
                   onChange={(e) => {
                     const v = Math.min(300, Math.max(0, Number(e.target.value)));
                     if (Number.isFinite(v)) setPhases(coa.phases.map((x, j) => (j === i ? { ...x, slip: v / 100 } : x)));
@@ -198,19 +201,19 @@ function CoaEditor(props: CoaPanelProps & { coa: Coa; setMessage: (m: string | n
             variant="ghost"
             onClick={() => {
               const start = coa.phases.at(-1)?.end ?? Math.ceil(Date.now() / 3_600_000) * 3_600_000;
-              setPhases([...coa.phases, { id: globalThis.crypto.randomUUID(), name: `Phase ${coa.phases.length + 1}`, start, end: start + 3_600_000 }]);
+              setPhases([...coa.phases, { id: globalThis.crypto.randomUUID(), name: t("coa.phaseN", { n: coa.phases.length + 1 }), start, end: start + 3_600_000 }]);
             }}
           >
             <Plus />
-            Add phase
+            {t("coa.addPhase")}
           </Button>
         ) : null}
         {span ? (
-          <div className="space-y-0.5 pt-1" data-testid="coa-timeline" aria-label="Timeline">
+          <div className="space-y-0.5 pt-1" data-testid="coa-timeline" aria-label={t("coa.timeline")}>
             {coa.phases.map((p) => {
               const total = Math.max(1, span.end - span.start);
               return (
-                <div key={p.id} className="bg-muted relative h-3 rounded" title={`${p.name}: ${new Date(p.start).toLocaleString()} to ${new Date(p.end).toLocaleString()}`}>
+                <div key={p.id} className="bg-muted relative h-3 rounded" title={t("coa.phaseSpan", { name: p.name, from: when(p.start), to: when(p.end) })}>
                   <div
                     className="bg-primary/70 absolute inset-y-0 rounded"
                     style={{ left: `${((p.start - span.start) / total) * 100}%`, width: `${Math.max(2, ((p.end - p.start) / total) * 100)}%` }}
@@ -219,15 +222,15 @@ function CoaEditor(props: CoaPanelProps & { coa: Coa; setMessage: (m: string | n
               );
             })}
             <div className="text-muted-foreground flex justify-between text-[10px]">
-              <span>{new Date(span.start).toLocaleString()}</span>
-              <span>{new Date(span.end).toLocaleString()}</span>
+              <span>{when(span.start)}</span>
+              <span>{when(span.end)}</span>
             </div>
           </div>
         ) : null}
       </div>
 
       <div className="space-y-1">
-        <div className="text-muted-foreground text-xs font-medium">On the map</div>
+        <div className="text-muted-foreground text-xs font-medium">{t("coa.onMap")}</div>
         <ul className="space-y-0.5">
           {coa.annotationIds.map((id) => (
             <li key={id} className="flex items-center gap-1 text-xs">
@@ -235,7 +238,7 @@ function CoaEditor(props: CoaPanelProps & { coa: Coa; setMessage: (m: string | n
                 {label(id)}
               </button>
               {editable ? (
-                <Button type="button" size="xs" variant="ghost" aria-label="Unlink" onClick={() => updateCoa(doc, coa.id, { annotationIds: coa.annotationIds.filter((x) => x !== id) })}>
+                <Button type="button" size="xs" variant="ghost" aria-label={t("coa.unlink")} onClick={() => updateCoa(doc, coa.id, { annotationIds: coa.annotationIds.filter((x) => x !== id) })}>
                   <X />
                 </Button>
               ) : null}
@@ -251,20 +254,20 @@ function CoaEditor(props: CoaPanelProps & { coa: Coa; setMessage: (m: string | n
             onClick={() => selectedId && updateCoa(doc, coa.id, { annotationIds: [...coa.annotationIds, selectedId] })}
           >
             <Link2 />
-            Link the selected drawing
+            {t("coa.link")}
           </Button>
         ) : null}
       </div>
 
       {decision && status !== "draft" ? (
         <p className="text-muted-foreground text-xs" data-testid="coa-decision">
-          {STATUS_LABEL[status]} by {decision.actor}, {new Date(decision.at).toLocaleString()}
+          {t("coa.decidedBy", { status: t(`coa.status.${status}`), actor: decision.actor, at: when(decision.at) })}
           {decision.note ? `: “${decision.note}”` : ""}
         </p>
       ) : null}
       {coas.changedSince(coa.id) ? (
         <p className="text-destructive text-xs font-medium" data-testid="coa-changed">
-          Changed since it was {STATUS_LABEL[status]}. The record keeps the version decided on.
+          {t("coa.changed", { status: t(`coa.status.${status}`) })}
         </p>
       ) : null}
 
@@ -272,32 +275,32 @@ function CoaEditor(props: CoaPanelProps & { coa: Coa; setMessage: (m: string | n
         {access.draw && (status === "draft" || status === "rejected") ? (
           status === "rejected" ? (
             <Button type="button" size="xs" variant="secondary" onClick={() => void decide("draft")}>
-              Revise
+              {t("coa.revise")}
             </Button>
           ) : (
             <Button type="button" size="xs" onClick={() => void decide("under_review")}>
-              Submit for review
+              {t("coa.submit")}
             </Button>
           )
         ) : null}
         {access.draw && status === "under_review" ? (
           <Button type="button" size="xs" variant="secondary" onClick={() => void decide("draft")}>
-            Withdraw
+            {t("coa.withdraw")}
           </Button>
         ) : null}
         {access.admin && status === "under_review" && !mineToDecide ? (
           <>
             <Button type="button" size="xs" onClick={() => void decide("approved", true)}>
-              Approve
+              {t("coa.approve")}
             </Button>
             <Button type="button" size="xs" variant="outline" className="border-destructive/60 text-destructive" onClick={() => void decide("rejected", true)}>
-              Reject
+              {t("coa.reject")}
             </Button>
           </>
         ) : null}
         {access.admin && status === "approved" ? (
           <Button type="button" size="xs" variant="secondary" onClick={() => void decide("draft", true)}>
-            Reopen
+            {t("coa.reopen")}
           </Button>
         ) : null}
         {editable && status === "draft" && (access.admin || coa.createdById === me.sub) ? (
@@ -307,18 +310,18 @@ function CoaEditor(props: CoaPanelProps & { coa: Coa; setMessage: (m: string | n
             variant="ghost"
             className="text-destructive ms-auto"
             onClick={() => {
-              if (window.confirm(`Delete the plan "${coa.title}" for everyone?`)) {
+              if (window.confirm(t("coa.confirmDelete", { title: coa.title }))) {
                 removeCoa(doc, coa.id);
                 props.onRemoved();
               }
             }}
           >
             <Trash2 />
-            Delete
+            {t("coa.delete")}
           </Button>
         ) : null}
       </div>
-      {mineToDecide && access.admin ? <p className="text-muted-foreground text-xs">Another supervisor decides on a plan you submitted.</p> : null}
+      {mineToDecide && access.admin ? <p className="text-muted-foreground text-xs">{t("coa.notYours")}</p> : null}
     </div>
   );
 }

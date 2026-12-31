@@ -10,6 +10,7 @@ import { NoticeCard } from "@/components/Screen";
 import { auditCheckSchema, auditPageSchema, describeAction, describeCheck, describeDetail, type AuditCheck, type AuditEntry } from "@/lib/audit";
 import { apiUrl } from "@/lib/config";
 import { apiErrorOf } from "@/lib/apiErrors";
+import { dateTime, useI18n } from "@/lib/i18n";
 
 const PAGE = 100;
 
@@ -22,6 +23,7 @@ type Load = { state: "loading" } | { state: "refused" } | { state: "failed"; mes
  * read it; this screen only says so when it refuses.
  */
 export function AuditView({ back }: { back: string }) {
+  const { t, locale } = useI18n();
   const { getAccessToken } = useAuth();
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -80,9 +82,9 @@ export function AuditView({ back }: { back: string }) {
 
   if (load.state === "refused") {
     return (
-      <NoticeCard title="Audit log" description="Only supervisors with a recognised clearance may read the audit log.">
+      <NoticeCard title={t("audit.title")} description={t("audit.refused")}>
         <Button asChild variant="secondary">
-          <a href={back}>Back to the map</a>
+          <a href={back}>{t("audit.back")}</a>
         </Button>
       </NoticeCard>
     );
@@ -95,10 +97,10 @@ export function AuditView({ back }: { back: string }) {
           <Button asChild size="sm" variant="ghost">
             <a href={back}>
               <ArrowLeft />
-              Map
+              {t("audit.map")}
             </a>
           </Button>
-          <h1 className="text-lg font-semibold tracking-wide">Audit log</h1>
+          <h1 className="text-lg font-semibold tracking-wide">{t("audit.title")}</h1>
         </div>
         <form
           className="flex items-center gap-2"
@@ -107,9 +109,9 @@ export function AuditView({ back }: { back: string }) {
             setFilter(actor.trim());
           }}
         >
-          <Input className="h-8 w-44" placeholder="Operator username" value={actor} onChange={(e) => setActor(e.target.value)} aria-label="Operator" />
+          <Input className="h-8 w-44" placeholder={t("audit.usernameHint")} value={actor} onChange={(e) => setActor(e.target.value)} aria-label={t("audit.operator")} />
           <Button type="submit" size="sm" variant="secondary">
-            Filter
+            {t("audit.filter")}
           </Button>
           <Button
             type="button"
@@ -127,7 +129,7 @@ export function AuditView({ back }: { back: string }) {
             }}
           >
             <ShieldCheck />
-            {check === "checking" ? "Checking…" : "Check chain"}
+            {check === "checking" ? t("audit.checking") : t("audit.check")}
           </Button>
         </form>
       </header>
@@ -141,43 +143,43 @@ export function AuditView({ back }: { back: string }) {
           {load.message}
         </p>
       ) : null}
-      <div className="min-h-0 flex-1 overflow-auto rounded-md border" tabIndex={0} role="region" aria-label="Audit entries">
+      <div className="min-h-0 flex-1 overflow-auto rounded-md border" tabIndex={0} role="region" aria-label={t("audit.entries")}>
         <table className="w-full text-left text-xs">
           <thead className="bg-card text-muted-foreground sticky top-0">
             <tr>
               <th className="px-2 py-1.5 font-medium">#</th>
-              <th className="px-2 py-1.5 font-medium">Time</th>
-              <th className="px-2 py-1.5 font-medium">Operator</th>
-              <th className="px-2 py-1.5 font-medium">Action</th>
-              <th className="px-2 py-1.5 font-medium">On</th>
-              <th className="px-2 py-1.5 font-medium">Outcome</th>
-              <th className="px-2 py-1.5 font-medium">Detail</th>
+              <th className="px-2 py-1.5 font-medium">{t("audit.time")}</th>
+              <th className="px-2 py-1.5 font-medium">{t("audit.operator")}</th>
+              <th className="px-2 py-1.5 font-medium">{t("audit.action")}</th>
+              <th className="px-2 py-1.5 font-medium">{t("audit.on")}</th>
+              <th className="px-2 py-1.5 font-medium">{t("audit.outcome")}</th>
+              <th className="px-2 py-1.5 font-medium">{t("audit.detail")}</th>
             </tr>
           </thead>
           <tbody data-testid="audit-entries">
             {entries.map((e) => (
               <tr key={e.seq} className="border-t align-top" data-action={e.action} data-outcome={e.outcome}>
                 <td className="text-muted-foreground px-2 py-1 tabular-nums">{e.seq}</td>
-                <td className="px-2 py-1 whitespace-nowrap tabular-nums">{new Date(e.at).toLocaleString()}</td>
+                <td className="px-2 py-1 whitespace-nowrap tabular-nums">{dateTime(locale, e.at)}</td>
                 <td className="px-2 py-1">{e.actor}</td>
                 <td className="px-2 py-1">
                   {describeAction(e.action)} <span className="text-muted-foreground">({e.service})</span>
                 </td>
                 <td className="px-2 py-1 break-all">{e.resource}</td>
                 <td className="px-2 py-1">
-                  <Badge variant={e.outcome === "allowed" ? "secondary" : e.outcome === "denied" ? "destructive" : "warning"}>{e.outcome}</Badge>
+                  <Badge variant={e.outcome === "allowed" ? "secondary" : e.outcome === "denied" ? "destructive" : "warning"}>{t(`audit.outcome.${e.outcome}`)}</Badge>
                 </td>
                 <td className="text-muted-foreground px-2 py-1 break-all">{describeDetail(e.detail)}</td>
               </tr>
             ))}
           </tbody>
         </table>
-        {load.state === "loading" ? <p className="text-muted-foreground p-3 text-sm">Loading…</p> : null}
-        {load.state === "ready" && entries.length === 0 ? <p className="text-muted-foreground p-3 text-sm">No entries{filter ? ` for ${filter}` : ""}.</p> : null}
+        {load.state === "loading" ? <p className="text-muted-foreground p-3 text-sm">{t("audit.loading")}</p> : null}
+        {load.state === "ready" && entries.length === 0 ? <p className="text-muted-foreground p-3 text-sm">{filter ? t("audit.noneFor", { name: filter }) : t("audit.none")}</p> : null}
       </div>
       {more ? (
         <Button type="button" size="sm" variant="secondary" className="self-center" onClick={() => void fetchOlder(entries[entries.length - 1]!.seq)}>
-          Load older entries
+          {t("audit.older")}
         </Button>
       ) : null}
     </main>

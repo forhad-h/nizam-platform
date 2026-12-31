@@ -4,6 +4,7 @@ import { annotationSchema, levelSchema, trackSnapshotSchema, type Annotation, ty
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { apiUrl } from "./config";
+import { apiErrorOf } from "./apiErrors";
 
 const spanSchema = z.object({ span: z.object({ from: z.number(), to: z.number() }).nullable() });
 const pictureSchema = z.object({ at: z.number(), snapshot: trackSnapshotSchema, classification: levelSchema });
@@ -79,7 +80,7 @@ export function useReplay(room: string, getAccessToken: () => Promise<string>): 
   const get = useCallback(
     async (path: string) => {
       const res = await fetch(`${apiUrl()}${path}`, { headers: { authorization: `Bearer ${await getAccessToken()}` }, cache: "no-store" });
-      if (!res.ok) throw new Error(res.status === 404 ? "Replay is switched off on this server." : `The API answered ${res.status}.`);
+      if (!res.ok) throw new Error(await apiErrorOf(res, res.status === 404 ? "Replay is switched off on this server." : undefined));
       return res.json() as Promise<unknown>;
     },
     [getAccessToken],

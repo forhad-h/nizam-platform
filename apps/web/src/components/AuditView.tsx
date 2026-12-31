@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { NoticeCard } from "@/components/Screen";
 import { auditCheckSchema, auditPageSchema, describeAction, describeCheck, describeDetail, type AuditCheck, type AuditEntry } from "@/lib/audit";
 import { apiUrl } from "@/lib/config";
+import { apiErrorOf } from "@/lib/apiErrors";
 
 const PAGE = 100;
 
@@ -33,7 +34,7 @@ export function AuditView({ back }: { back: string }) {
     async (path: string) => {
       const res = await fetch(`${apiUrl()}${path}`, { headers: { authorization: `Bearer ${await getAccessToken()}` }, cache: "no-store" });
       if (res.status === 403) throw new Refused();
-      if (!res.ok) throw new Error(res.status === 503 ? "The access service is unavailable." : `The API answered ${res.status}.`);
+      if (!res.ok) throw new Error(await apiErrorOf(res));
       return res.json() as Promise<unknown>;
     },
     [getAccessToken],

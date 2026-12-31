@@ -24,7 +24,7 @@ export function instrumentApi(app: FastifyInstance): void {
   app.addHook("onRequest", async (request) => {
     const route = request.routeOptions.url ?? "unmatched";
     // Health probes come every few seconds and say nothing worth a trace.
-    if (route === "/health") return;
+    if (route === "/health" || route === "/health/ready") return;
     const span = tracer.startSpan(
       `${request.method} ${route}`,
       { kind: SpanKind.SERVER, attributes: { "http.request.method": request.method, "http.route": route } },

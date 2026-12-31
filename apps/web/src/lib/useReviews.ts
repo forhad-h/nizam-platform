@@ -6,6 +6,7 @@ import type * as Y from "yjs";
 import { z } from "zod";
 import { apiUrl } from "./config";
 import type { TimelineEvent } from "./useReplay";
+import { apiErrorOf } from "./apiErrors";
 
 const eventsSchema = z.object({
   events: z.array(z.object({ at: z.number(), kind: z.enum(["alert", "anomaly", "decision"]), severity: z.string(), text: z.string(), classification: levelSchema })),
@@ -37,7 +38,7 @@ export function useReviews(room: string, doc: Y.Doc, getAccessToken: () => Promi
         headers: { authorization: `Bearer ${await getAccessToken()}` },
         cache: "no-store",
       });
-      if (!res.ok) throw new Error(res.status === 404 ? "This server keeps no record of events." : `The API answered ${res.status}.`);
+      if (!res.ok) throw new Error(await apiErrorOf(res, res.status === 404 ? "This server keeps no record of events." : undefined));
       return eventsSchema.parse(await res.json()).events satisfies TimelineEvent[];
     },
     [room, getAccessToken],

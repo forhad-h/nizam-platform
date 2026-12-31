@@ -7,7 +7,7 @@ import { addAnnotation, colorForId, dominates, isLevel, listAnnotations, peersFr
 import { createPool, listGeofences, migrate, type AuditEntry, type Pool } from "@nizam/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { ACCESS_REVOKED, SESSION_EXPIRED, createCollabServer } from "./server";
+import { ACCESS_CHECKS_UNAVAILABLE, ACCESS_REVOKED, MAP_STORAGE_UNAVAILABLE, SESSION_EXPIRED, createCollabServer } from "./server";
 
 /**
  * End-to-end check of the collaboration slice against a real Postgres/PostGIS:
@@ -231,7 +231,8 @@ describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
       const blind = connect(down, sealed, await amira());
       await until(() => refused.denied() !== null && blind.denied() !== null, "denials");
       expect(refused.denied()).toBe(`amira may not open room "${sealed}"`);
-      expect(blind.denied()).toContain("policy decision point unreachable");
+      // The browser hears only that access can't be checked; the detail stays in the logs.
+      expect(blind.denied()).toBe(ACCESS_CHECKS_UNAVAILABLE);
       expect(refused.provider.isSynced || blind.provider.isSynced).toBe(false);
       // Both refusals are audited: one decided, one that could not be.
       expect(auditOf(sealed).sort()).toEqual(["map.open amira denied", "map.open amira error"]);
@@ -405,6 +406,35 @@ describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
       watcher.provider.destroy();
     } finally {
       await flaky.destroy();
+    }
+  }, 15_000);
+
+  it("refuses to open a map while its storage is down, rather than open it empty (failure drill)", async () => {
+    const deadPool = createPool("postgres://nizam:nizam@127.0.0.1:9/nizam", { connectionTimeoutMillis: 300 });
+    const down = createCollabServer({
+      pool: deadPool,
+      verifier: issuer.verifier("nizam-collab"),
+      authorizer: createStaticAuthorizer(),
+      port: 0,
+      address: "127.0.0.1",
+      quiet: true,
+      stopOnSignals: false,
+      log: () => {},
+      dependencies: { database: async () => false },
+    });
+    await down.listen();
+    try {
+      const op = connect(down, freshDoc(), await amira());
+      await until(() => op.denied() !== null, "refusal", 5_000);
+      expect(op.denied()).toBe(MAP_STORAGE_UNAVAILABLE);
+      expect(op.document.share.size).toBe(0);
+      op.provider.destroy();
+      const ready = await fetch(`http://127.0.0.1:${down.address.port}/health/ready`);
+      expect(ready.status).toBe(503);
+      expect(await ready.json()).toEqual({ status: "not ready", dependencies: { database: "down" } });
+    } finally {
+      await down.destroy();
+      await deadPool.end();
     }
   }, 15_000);
 });

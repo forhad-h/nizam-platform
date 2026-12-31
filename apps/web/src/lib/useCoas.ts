@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import type * as Y from "yjs";
 import { z } from "zod";
 import { apiUrl } from "./config";
+import { apiErrorOf } from "./apiErrors";
 
 const decisionSchema = z.object({
   seq: z.number(),
@@ -63,7 +64,7 @@ export function useCoas(room: string, doc: Y.Doc, getAccessToken: () => Promise<
         headers: { authorization: `Bearer ${await getAccessToken()}` },
         cache: "no-store",
       });
-      if (!res.ok) throw new Error(`The API answered ${res.status}.`);
+      if (!res.ok) throw new Error(await apiErrorOf(res));
       return decisionsSchema.parse(await res.json()).decisions;
     };
     const tick = () =>

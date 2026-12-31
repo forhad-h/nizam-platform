@@ -1,8 +1,8 @@
 import { AUDIENCES, createTokenVerifier, issuerFromEnv } from "@nizam/auth";
 import { cerbosUrlFromEnv, createCerbosAuthorizer } from "@nizam/authz";
-import { AuditLog, coaDecisionsBetween, coaHistory, coaStatuses, createPool, eventsBetween, recordEvent, decideCoa, documentStateAt, historySpan, importTrackReports, loadDocumentState, reportsBetween, listGeofences, migrate, pictureAt, readAudit, trackHistory, verifyAuditLog } from "@nizam/db";
+import { AuditLog, coaDecisionsBetween, databaseReady, migrateWhenReady, coaHistory, coaStatuses, createPool, eventsBetween, recordEvent, decideCoa, documentStateAt, historySpan, importTrackReports, loadDocumentState, reportsBetween, listGeofences, pictureAt, readAudit, trackHistory, verifyAuditLog } from "@nizam/db";
 import { FeedPoller, TrackPoller } from "@nizam/feeds";
-import { listAnnotations, listCoas, type Track } from "@nizam/core";
+import { cerbosReadyUrl, httpReady, issuerReadyUrl, listAnnotations, listCoas, type Track } from "@nizam/core";
 import { shipLogs, startTracing } from "@nizam/db/log-shipping";
 import { generateSigningKeyPair } from "bayt-al-hikma/signing";
 import * as Y from "yjs";
@@ -41,8 +41,8 @@ const quakes = config.quakes
   : undefined;
 
 // The database: aircraft history (Plan 06b) and the geofences drawn on the maps (Plan 08).
-const pool = createPool();
-await migrate(pool);
+const pool = createPool(undefined, { onIdleError: (err) => console.warn(`[api] database connection lost: ${err.message}`) });
+await migrateWhenReady(pool, { log: (msg) => console.warn(`[api] ${msg}`) });
 const stopRecording = config.historyHours > 0 ? startRecording(poller, pool, config.historyHours, (msg) => console.warn(`[api] ${msg}`)) : () => {};
 
 // Geofence alerts: on every poll, read the geofences and check the tracks against them.
@@ -134,6 +134,11 @@ const app = await buildApi({
       if (state) Y.applyUpdate(ydoc, state);
       return listCoas(ydoc);
     },
+  },
+  dependencies: {
+    database: () => databaseReady(pool),
+    authorization: () => httpReady(cerbosReadyUrl(authorizer.url)),
+    identity: () => httpReady(issuerReadyUrl(verifier.issuer)),
   },
   audit: { record: (e) => auditLog.record(e), recent: (o) => readAudit(pool, o), verify: () => verifyAuditLog(pool) },
 });

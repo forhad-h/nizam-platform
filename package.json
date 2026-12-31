@@ -24,7 +24,8 @@
     "obs:alerts": "node infra/observability/obs.mjs alerts --verify",
     "obs:dashboards": "node infra/observability/obs.mjs dashboards --verify",
     "bundle:keygen": "pnpm --filter @nizam/api bundle:keygen",
-    "test:e2e": "pnpm --filter @nizam/e2e test"
+    "test:e2e": "pnpm --filter @nizam/e2e test",
+    "drill": "node infra/drills/drill.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

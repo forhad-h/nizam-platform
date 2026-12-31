@@ -1,6 +1,7 @@
 import { AUDIENCES, createTokenVerifier, issuerFromEnv } from "@nizam/auth";
 import { cerbosUrlFromEnv, createCerbosAuthorizer } from "@nizam/authz";
-import { AuditLog, createPool, migrate } from "@nizam/db";
+import { cerbosReadyUrl, httpReady, issuerReadyUrl } from "@nizam/core";
+import { AuditLog, createPool, databaseReady, migrateWhenReady } from "@nizam/db";
 import { shipLogs, startTracing } from "@nizam/db/log-shipping";
 import { createCollabServer } from "./server";
 
@@ -14,8 +15,8 @@ try {
 // Traces and metrics to the shared monitoring setup (Plan 18), when OTEL_EXPORTER_OTLP_ENDPOINT is set.
 const telemetry = startTracing("nizam-collab");
 
-const pool = createPool();
-await migrate(pool);
+const pool = createPool(undefined, { onIdleError: (err) => console.warn(`[collab] database connection lost: ${err.message}`) });
+await migrateWhenReady(pool, { log: (msg) => console.warn(`[collab] ${msg}`) });
 
 const verifier = createTokenVerifier({ issuer: issuerFromEnv(), audience: AUDIENCES.collab });
 
@@ -33,6 +34,11 @@ const server = createCollabServer({
   authorizer,
   port: Number(process.env.COLLAB_PORT ?? 1234),
   stopOnSignals: false,
+  dependencies: {
+    database: () => databaseReady(pool),
+    authorization: () => httpReady(cerbosReadyUrl(authorizer.url)),
+    identity: () => httpReady(issuerReadyUrl(verifier.issuer)),
+  },
 });
 await server.listen();
 console.log(`[collab] accepting operator tokens from ${verifier.issuer}; room access from Cerbos at ${authorizer.url}`);

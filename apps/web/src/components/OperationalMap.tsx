@@ -52,6 +52,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "./AuthProvider";
 import { Loading, NoticeCard } from "./Screen";
 import { Sidebar, type Mode } from "./Sidebar";
+import { useI18n, type MessageKey } from "@/lib/i18n";
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 const ANNOTATION_LAYERS = ["annotations-fill", "annotations-line", "annotations-point"];
@@ -177,42 +178,44 @@ function cursorElement(name: string, color: string): HTMLElement {
 }
 
 /** What the operator sees in place of a field labelled above their clearance. */
-const WITHHELD = `<span class="withheld" data-testid="withheld">withheld</span>`;
+type Tr = (key: MessageKey, vars?: Record<string, string | number>) => string;
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+/** What the operator sees in place of a field labelled above their clearance. */
+const withheldHtml = (t: Tr) => `<span class="withheld" data-testid="withheld">${esc(t("popup.withheld"))}</span>`;
 
-function quakePopupHtml(q: Quake): string {
-  const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-  return `<strong>M ${q.magnitude?.toFixed(1) ?? "?"} earthquake</strong>
+function quakePopupHtml(q: Quake, t: Tr): string {
+  return `<strong>${esc(t("popup.quake", { magnitude: q.magnitude?.toFixed(1) ?? "?" }))}</strong>
     <dl>
-      ${q.place ? `<dt>Where</dt><dd>${esc(q.place)}</dd>` : ""}
-      <dt>When</dt><dd>${new Date(q.time).toISOString().slice(0, 16).replace("T", " ")} UTC</dd>
-      <dt>Depth</dt><dd>${q.depthKm === null ? "n/a" : `${Math.round(q.depthKm)} km`}</dd>
-      ${q.alert ? `<dt>Alert</dt><dd>${esc(q.alert)}</dd>` : ""}
-      ${q.tsunami ? `<dt>Tsunami</dt><dd>possible</dd>` : ""}
-      <dt>Source</dt><dd>${esc(q.source)}</dd>
+      ${q.place ? `<dt>${t("popup.where")}</dt><dd>${esc(q.place)}</dd>` : ""}
+      <dt>${t("popup.when")}</dt><dd>${new Date(q.time).toISOString().slice(0, 16).replace("T", " ")} UTC</dd>
+      <dt>${t("popup.depth")}</dt><dd>${q.depthKm === null ? t("popup.na") : `${Math.round(q.depthKm)} km`}</dd>
+      ${q.alert ? `<dt>${t("popup.alert")}</dt><dd>${esc(q.alert)}</dd>` : ""}
+      ${q.tsunami ? `<dt>${t("popup.tsunami")}</dt><dd>${t("popup.possible")}</dd>` : ""}
+      <dt>${t("popup.source")}</dt><dd>${esc(q.source)}</dd>
     </dl>`;
 }
 
-function trackPopupHtml(t: Track): string {
-  const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-  const withheld = (field: LabelledTrackField) => t.redacted?.includes(field) ?? false;
-  const level: Level = t.classification ?? "UNCLASSIFIED";
-  return `<strong>${portion(level)} ${esc(t.callsign ?? t.id.toUpperCase())}</strong>
+function trackPopupHtml(tr: Track, t: Tr): string {
+  const withheld = (field: LabelledTrackField) => tr.redacted?.includes(field) ?? false;
+  const level: Level = tr.classification ?? "UNCLASSIFIED";
+  const WITHHELD = withheldHtml(t);
+  return `<strong>${portion(level)} ${esc(tr.callsign ?? tr.id.toUpperCase())}</strong>
     <dl>
-      <dt>ICAO24</dt><dd>${esc(t.id)}</dd>
-      <dt>Callsign</dt><dd>${withheld("callsign") ? WITHHELD : esc(t.callsign ?? "n/a")}</dd>
-      <dt>Altitude</dt><dd>${withheld("altitudeM") ? WITHHELD : formatAltitude(t.altitudeM)}</dd>
-      <dt>Speed</dt><dd>${withheld("velocityMps") ? WITHHELD : formatSpeed(t.velocityMps)}</dd>
-      <dt>Heading</dt><dd>${withheld("headingDeg") ? WITHHELD : formatHeading(t.headingDeg)}</dd>
-      ${withheld("country") ? `<dt>Origin</dt><dd>${WITHHELD}</dd>` : t.country ? `<dt>Origin</dt><dd>${esc(t.country)}</dd>` : ""}
+      <dt>ICAO24</dt><dd>${esc(tr.id)}</dd>
+      <dt>${t("popup.callsign")}</dt><dd>${withheld("callsign") ? WITHHELD : esc(tr.callsign ?? t("popup.na"))}</dd>
+      <dt>${t("popup.altitude")}</dt><dd>${withheld("altitudeM") ? WITHHELD : formatAltitude(tr.altitudeM)}</dd>
+      <dt>${t("popup.speed")}</dt><dd>${withheld("velocityMps") ? WITHHELD : formatSpeed(tr.velocityMps)}</dd>
+      <dt>${t("popup.heading")}</dt><dd>${withheld("headingDeg") ? WITHHELD : formatHeading(tr.headingDeg)}</dd>
+      ${withheld("country") ? `<dt>${t("popup.origin")}</dt><dd>${WITHHELD}</dd>` : tr.country ? `<dt>${t("popup.origin")}</dt><dd>${esc(tr.country)}</dd>` : ""}
       ${
-        t.confidence !== undefined
-          ? `<dt>Confidence</dt><dd>${Math.round(t.confidence * 100)}%</dd>
-             <dt>Seen by</dt><dd>${esc([...new Set((t.contributors ?? []).map((c) => c.source))].join(", ") || t.source)}</dd>`
+        tr.confidence !== undefined
+          ? `<dt>${t("popup.confidence")}</dt><dd>${Math.round(tr.confidence * 100)}%</dd>
+             <dt>${t("popup.seenBy")}</dt><dd>${esc([...new Set((tr.contributors ?? []).map((c) => c.source))].join(", ") || tr.source)}</dd>`
           : ""
       }
-      <dt>Marking</dt><dd>${levelLabel(level)}</dd>
+      <dt>${t("popup.marking")}</dt><dd>${levelLabel(level)}</dd>
     </dl>
-    ${t.redacted?.length ? `<p class="withheld-note">Some details are above your clearance.</p>` : ""}`;
+    ${tr.redacted?.length ? `<p class="withheld-note">${t("popup.someWithheld")}</p>` : ""}`;
 }
 
 /**
@@ -221,16 +224,17 @@ function trackPopupHtml(t: Track): string {
  * same decisions; this decides what to show.
  */
 export default function OperationalMap({ room }: { room: string }) {
+  const { t } = useI18n();
   const auth = useAuth();
   const access = useAccess(room, auth.getAccessToken, auth.onTokenRenewed, auth.operator?.id ?? "");
 
-  if (access.status === "loading") return <Loading>Checking your access to room {room}…</Loading>;
+  if (access.status === "loading") return <Loading>{t("access.checking", { room })}</Loading>;
   if (access.status === "error" || !access.me || !access.room) {
     return (
-      <NoticeCard title="Can't check your access" description={access.error ?? "The API didn't answer."}>
-        <p className="text-muted-foreground text-sm">Trying again every few seconds.</p>
+      <NoticeCard title={t("access.cantCheck")} description={access.error ?? t("access.noAnswer")}>
+        <p className="text-muted-foreground text-sm">{t("access.retrying")}</p>
         <Button variant="secondary" onClick={() => void auth.signOut()}>
-          Sign out
+          {t("signout")}
         </Button>
       </NoticeCard>
     );
@@ -239,8 +243,8 @@ export default function OperationalMap({ room }: { room: string }) {
     return (
       <div data-testid="access-denied">
         <NoticeCard
-          title={`You can't open room ${room}`}
-          description={`Your role (${roleLabel(access.me.roles)}), clearance (${classificationLabel(access.me.clearance)}), regions or need-to-know don't cover it.`}
+          title={t("access.denied", { room })}
+          description={t("access.deniedWhy", { role: roleLabel(access.me.roles), clearance: classificationLabel(access.me.clearance) })}
         >
           {access.rooms.length > 0 ? (
             <ul className="grid gap-1.5" data-testid="allowed-rooms">
@@ -255,7 +259,7 @@ export default function OperationalMap({ room }: { room: string }) {
             </ul>
           ) : null}
           <Button variant="secondary" onClick={() => void auth.signOut()}>
-            Sign out
+            {t("signout")}
           </Button>
         </NoticeCard>
       </div>
@@ -287,8 +291,11 @@ function MapView({
   const auth = useAuth();
   // For the map's event handlers, which are bound once.
   const authRef = useRef(auth);
+  const { t } = useI18n();
+  const tRef = useRef(t);
   useLayoutEffect(() => {
     authRef.current = auth;
+    tRef.current = t;
   });
   // Rendered only inside <RequireOperator>, so there is always a signed-in operator.
   const operator: Operator = auth.operator!;
@@ -469,7 +476,7 @@ function MapView({
         if (track) {
           const t = live.current.feed.snapshot?.tracks.find((x) => x.id === track.properties.id);
           if (t) {
-            popup.setLngLat([t.lon, t.lat]).setHTML(trackPopupHtml(t)).addTo(map);
+            popup.setLngLat([t.lon, t.lat]).setHTML(trackPopupHtml(t, tRef.current)).addTo(map);
             void showTrail(t);
           }
           return;
@@ -477,7 +484,7 @@ function MapView({
         const quake = hits.find((f) => f.layer.id === "quakes-circles");
         if (quake) {
           const q = live.current.feed.quakes?.snapshot?.quakes.find((x) => x.id === quake.properties.id);
-          if (q) popup.setLngLat([q.lon, q.lat]).setHTML(quakePopupHtml(q)).addTo(map);
+          if (q) popup.setLngLat([q.lon, q.lat]).setHTML(quakePopupHtml(q, tRef.current)).addTo(map);
           return;
         }
         const hit = hits.find((f) => ANNOTATION_LAYERS.includes(f.layer.id));

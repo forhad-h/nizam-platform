@@ -10,6 +10,7 @@ import { pct, wargameLine } from "@/lib/analysis";
 import type { Analysis } from "@/lib/useAnalysis";
 import type { Coas } from "@/lib/useCoas";
 import { Briefing } from "./Briefing";
+import { useI18n } from "@/lib/i18n";
 
 export interface AnalysisPanelProps {
   doc: Y.Doc;
@@ -27,6 +28,7 @@ export interface AnalysisPanelProps {
  * The decision briefing puts it all on one page to print or save as a PDF.
  */
 export function AnalysisPanel({ doc, coas, analysis, access, me, room, roomLevel }: AnalysisPanelProps) {
+  const { t } = useI18n();
   const [briefing, setBriefing] = useState(false);
   const plans = coas.coas;
   const editable = access.draw;
@@ -34,11 +36,11 @@ export function AnalysisPanel({ doc, coas, analysis, access, me, room, roomLevel
 
   return (
     <div className="space-y-2" data-testid="analysis">
-      {plans.length === 0 ? <p className="text-muted-foreground text-xs">Write a plan first, then compare them here.</p> : null}
+      {plans.length === 0 ? <p className="text-muted-foreground text-xs">{t("compare.empty")}</p> : null}
       {analysis.criteria.length === 0 && editable ? (
         <div className="flex flex-wrap gap-1">
           <Button type="button" size="xs" variant="outline" onClick={() => addStarterCriteria(doc)}>
-            Use the usual criteria
+            {t("compare.starter")}
           </Button>
         </div>
       ) : null}
@@ -47,13 +49,13 @@ export function AnalysisPanel({ doc, coas, analysis, access, me, room, roomLevel
           <table className="w-full border-collapse text-[11px]" data-testid="score-table">
             <thead>
               <tr>
-                <th className="p-0.5 text-left font-medium">Criterion</th>
-                <th className="p-0.5 font-medium" title={`How much it counts, 1 to ${MAX_WEIGHT}`}>
-                  Weight
+                <th className="p-0.5 text-left font-medium">{t("compare.criterion")}</th>
+                <th className="p-0.5 font-medium" title={t("compare.weightHint", { max: MAX_WEIGHT })}>
+                  {t("compare.weight")}
                 </th>
                 {plans.map((p) => (
                   <th key={p.id} className="max-w-20 truncate p-0.5 font-medium" title={p.title}>
-                    {p.title || "Untitled plan"}
+                    {p.title || t("coa.untitled")}
                   </th>
                 ))}
               </tr>
@@ -63,16 +65,16 @@ export function AnalysisPanel({ doc, coas, analysis, access, me, room, roomLevel
                 <tr key={c.id} className="border-t">
                   <td className="p-0.5">
                     <div className="flex items-center gap-0.5">
-                      <Input value={c.name} disabled={!editable} aria-label="Criterion" className="h-6 min-w-16 px-1 text-[11px]" onChange={(e) => updateCriterion(doc, c.id, { name: e.target.value })} />
+                      <Input value={c.name} disabled={!editable} aria-label={t("compare.criterion")} className="h-6 min-w-16 px-1 text-[11px]" onChange={(e) => updateCriterion(doc, c.id, { name: e.target.value })} />
                       {editable ? (
-                        <Button type="button" size="xs" variant="ghost" aria-label={`Remove ${c.name}`} onClick={() => removeCriterion(doc, c.id)}>
+                        <Button type="button" size="xs" variant="ghost" aria-label={t("compare.remove", { name: c.name })} onClick={() => removeCriterion(doc, c.id)}>
                           <X />
                         </Button>
                       ) : null}
                     </div>
                   </td>
                   <td className="p-0.5 text-center">
-                    <select className={select} value={c.weight} disabled={!editable} aria-label={`Weight of ${c.name}`} onChange={(e) => updateCriterion(doc, c.id, { weight: Number(e.target.value) })}>
+                    <select className={select} value={c.weight} disabled={!editable} aria-label={t("compare.weightOf", { name: c.name })} onChange={(e) => updateCriterion(doc, c.id, { weight: Number(e.target.value) })}>
                       {Array.from({ length: MAX_WEIGHT }, (_, i) => i + 1).map((w) => (
                         <option key={w}>{w}</option>
                       ))}
@@ -98,18 +100,18 @@ export function AnalysisPanel({ doc, coas, analysis, access, me, room, roomLevel
               ))}
               <tr className="border-t font-medium">
                 <td className="p-0.5" colSpan={2}>
-                  Weighted score
+                  {t("compare.score")}
                 </td>
-                {analysis.totals.map((t) => (
-                  <td key={t.coaId} className="p-0.5 text-center" data-testid="plan-score">
-                    {t.percent === null ? "-" : `${t.percent}%`}
-                    {t.rank === 1 && plans.length > 1 ? " (best)" : ""}
+                {analysis.totals.map((total) => (
+                  <td key={total.coaId} className="p-0.5 text-center" data-testid="plan-score">
+                    {total.percent === null ? "-" : `${total.percent}%`}
+                    {total.rank === 1 && plans.length > 1 ? ` ${t("compare.best")}` : ""}
                   </td>
                 ))}
               </tr>
               <tr className="border-t">
                 <td className="p-0.5" colSpan={2}>
-                  Works (wargame)
+                  {t("compare.works")}
                 </td>
                 {plans.map((p) => {
                   const w = analysis.wargames[p.id];
@@ -122,7 +124,7 @@ export function AnalysisPanel({ doc, coas, analysis, access, me, room, roomLevel
               </tr>
               <tr className="border-t">
                 <td className="p-0.5" colSpan={2}>
-                  On time
+                  {t("compare.onTime")}
                 </td>
                 {plans.map((p) => {
                   const w = analysis.wargames[p.id];
@@ -138,17 +140,17 @@ export function AnalysisPanel({ doc, coas, analysis, access, me, room, roomLevel
         </div>
       ) : null}
       {editable && analysis.criteria.length > 0 ? (
-        <Button type="button" size="xs" variant="ghost" onClick={() => addCriterion(doc, { name: "New criterion" })}>
+        <Button type="button" size="xs" variant="ghost" onClick={() => addCriterion(doc, { name: t("compare.newCriterion") })}>
           <Plus />
-          Add criterion
+          {t("compare.add")}
         </Button>
       ) : null}
       {plans.length > 0 ? (
-        <p className="text-muted-foreground text-[11px]">Wargaming runs each plan 2,000 times with the odds and overruns set on its phases, and everyone in the room sees the same numbers.</p>
+        <p className="text-muted-foreground text-[11px]">{t("compare.wargameNote")}</p>
       ) : null}
       <Button type="button" size="xs" variant="outline" disabled={plans.length === 0} onClick={() => setBriefing(true)}>
         <FileText />
-        Decision briefing
+        {t("compare.briefing")}
       </Button>
       {briefing ? <Briefing coas={coas} analysis={analysis} room={room} roomLevel={roomLevel} by={me.name} onClose={() => setBriefing(false)} /> : null}
     </div>

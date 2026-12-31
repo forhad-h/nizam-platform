@@ -762,6 +762,10 @@ test("an operator can switch to Arabic, laid out right to left, and the choice i
   await expect(page.getByRole("toolbar", { name: "أدوات الرسم" }).getByRole("button", { name: "منطقة" })).toBeVisible();
   await expect(page.getByTestId("replay-start")).toHaveText("إعادة العرض");
   await expect(page.getByTestId("feed-status")).toContainText("المصدر synthetic");
+  // And the plan, compare and review panels.
+  await expect(page.getByRole("button", { name: "خطة جديدة" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "مراجعة جديدة" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "إحاطة القرار" })).toBeVisible();
   // The sidebar moves to the right of the map.
   const side = (await page.getByTestId("sidebar").boundingBox())!;
   const map = (await page.getByTestId("map").boundingBox())!;

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { recordOutline, reviewMarkdown } from "@/lib/reviews";
 import type { Reviews } from "@/lib/useReviews";
+import { dateOnly, useI18n } from "@/lib/i18n";
 
 const toLocalInput = (ms: number) => {
   const d = new Date(ms);
@@ -32,6 +33,7 @@ export interface ReviewPanelProps {
  * be replayed, and a review downloaded as Markdown for a briefing.
  */
 export function ReviewPanel({ doc, reviews, access, room, roomLevel, me, onReplay }: ReviewPanelProps) {
+  const { t, locale } = useI18n();
   const [openId, setOpenId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const open = reviews.reviews.find((r) => r.id === openId) ?? null;
@@ -46,11 +48,11 @@ export function ReviewPanel({ doc, reviews, access, room, roomLevel, me, onRepla
               className={`hover:bg-accent w-full truncate rounded px-1 py-0.5 text-left text-sm ${r.id === openId ? "bg-accent" : ""}`}
               onClick={() => setOpenId(r.id === openId ? null : r.id)}
             >
-              {r.title || "Untitled review"} <span className="text-muted-foreground text-xs">{new Date(r.from).toLocaleDateString()}</span>
+              {r.title || t("review.untitled")} <span className="text-muted-foreground text-xs">{dateOnly(locale, r.from)}</span>
             </button>
           </li>
         ))}
-        {reviews.reviews.length === 0 ? <li className="text-muted-foreground text-xs">No reviews in this room yet.</li> : null}
+        {reviews.reviews.length === 0 ? <li className="text-muted-foreground text-xs">{t("review.none")}</li> : null}
       </ul>
       {access.draw ? (
         <Button
@@ -59,11 +61,11 @@ export function ReviewPanel({ doc, reviews, access, room, roomLevel, me, onRepla
           variant="outline"
           onClick={() => {
             const to = Date.now();
-            setOpenId(addReview(doc, { title: "Untitled review", from: to - 3_600_000, to, createdBy: me.name, createdById: me.sub }).id);
+            setOpenId(addReview(doc, { title: t("review.untitled"), from: to - 3_600_000, to, createdBy: me.name, createdById: me.sub }).id);
           }}
         >
           <Plus />
-          New review
+          {t("review.new")}
         </Button>
       ) : null}
       {open ? <ReviewEditor key={open.id} review={open} {...{ doc, reviews, access, room, roomLevel, me, onReplay, setMessage }} onRemoved={() => setOpenId(null)} /> : null}
@@ -77,20 +79,21 @@ export function ReviewPanel({ doc, reviews, access, room, roomLevel, me, onRepla
 }
 
 function ReviewEditor(props: ReviewPanelProps & { review: Review; setMessage: (m: string | null) => void; onRemoved: () => void }) {
+  const { t } = useI18n();
   const { doc, review, reviews, access, room, roomLevel, me, onReplay, setMessage } = props;
   const editable = access.draw;
   const [filling, setFilling] = useState(false);
 
   return (
     <div className="space-y-2 rounded-md border p-2" data-testid="review-editor">
-      <Input value={review.title} disabled={!editable} onChange={(e) => updateReview(doc, review.id, { title: e.target.value })} aria-label="Review title" className="h-7 text-sm" />
+      <Input value={review.title} disabled={!editable} onChange={(e) => updateReview(doc, review.id, { title: e.target.value })} aria-label={t("review.title")} className="h-7 text-sm" />
       <div className="flex gap-1">
         <input
           type="datetime-local"
           className="border-input bg-background h-6 min-w-0 flex-1 rounded border px-1 text-[11px]"
           value={toLocalInput(review.from)}
           disabled={!editable}
-          aria-label="Review from"
+          aria-label={t("review.from")}
           onChange={(e) => e.target.value && updateReview(doc, review.id, { from: fromLocalInput(e.target.value) })}
         />
         <input
@@ -98,7 +101,7 @@ function ReviewEditor(props: ReviewPanelProps & { review: Review; setMessage: (m
           className="border-input bg-background h-6 min-w-0 flex-1 rounded border px-1 text-[11px]"
           value={toLocalInput(review.to)}
           disabled={!editable}
-          aria-label="Review to"
+          aria-label={t("review.to")}
           onChange={(e) => e.target.value && updateReview(doc, review.id, { to: fromLocalInput(e.target.value) })}
         />
       </div>
@@ -106,9 +109,9 @@ function ReviewEditor(props: ReviewPanelProps & { review: Review; setMessage: (m
         className="border-input bg-background min-h-32 w-full rounded-md border p-1.5 text-xs"
         value={review.notes}
         disabled={!editable}
-        placeholder="What happened, what went well, what to change."
+        placeholder={t("review.notesHint")}
         onChange={(e) => setReviewNotes(doc, review.id, e.target.value)}
-        aria-label="Review notes"
+        aria-label={t("review.notes")}
       />
       <div className="flex flex-wrap gap-1">
         {editable ? (
@@ -130,12 +133,12 @@ function ReviewEditor(props: ReviewPanelProps & { review: Review; setMessage: (m
             }}
           >
             <ListPlus />
-            {filling ? "Adding…" : "Add the record"}
+            {filling ? t("review.adding") : t("review.addRecord")}
           </Button>
         ) : null}
         <Button type="button" size="xs" variant="outline" onClick={() => onReplay(review.from)}>
           <History />
-          Replay this period
+          {t("review.replay")}
         </Button>
         <Button
           type="button"
@@ -149,7 +152,7 @@ function ReviewEditor(props: ReviewPanelProps & { review: Review; setMessage: (m
           }}
         >
           <Download />
-          Download
+          {t("review.download")}
         </Button>
         {editable && (access.admin || review.createdById === me.sub) ? (
           <Button
@@ -158,18 +161,18 @@ function ReviewEditor(props: ReviewPanelProps & { review: Review; setMessage: (m
             variant="ghost"
             className="text-destructive ms-auto"
             onClick={() => {
-              if (window.confirm(`Delete the review "${review.title}" for everyone?`)) {
+              if (window.confirm(t("review.confirmDelete", { title: review.title }))) {
                 removeReview(doc, review.id);
                 props.onRemoved();
               }
             }}
           >
             <Trash2 />
-            Delete
+            {t("review.delete")}
           </Button>
         ) : null}
       </div>
-      <p className="text-muted-foreground text-xs">The notes are marked like the room and seen by everyone in it; the record you add is written as someone cleared to the room&apos;s level would see it, and leaves out anything labelled higher.</p>
+      <p className="text-muted-foreground text-xs">{t("review.marking")}</p>
     </div>
   );
 }

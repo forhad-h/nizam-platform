@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { solidPng, writePmtiles } from "../../apps/web/src/lib/testing/pmtiles-writer";
 
 const roomUrl = () => `/?room=e2e-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -786,6 +787,33 @@ test("the sign-in screen, the map and the audit log pass the automated WCAG 2.1 
   await page.getByTestId("audit-link").click();
   await expect(page.getByRole("heading", { name: "Audit log" })).toBeVisible();
   await checkAccessibility(page, "the audit log");
+});
+
+test("a map tile package loaded from the device is drawn and kept for next time", async ({ browser }) => {
+  const url = roomUrl();
+  const page = await openPage(browser);
+  await signIn(page, url, "amira");
+  await expect(page.getByTestId("collab-status")).toHaveText("Live");
+  const tile = solidPng([24, 54, 80]);
+  const archive = writePmtiles([{ z: 0, x: 0, y: 0, data: tile }, { z: 1, x: 1, y: 0, data: tile }], { bounds: [119, 22, 122, 26] });
+
+  // Not a package: said plainly, nothing changes.
+  await page.getByLabel("Tile package file").setInputFiles({ name: "notes.pmtiles", mimeType: "application/octet-stream", buffer: Buffer.from("not tiles") });
+  await expect(page.getByTestId("tiles-error")).toContainText("isn't a PMTiles tile package");
+
+  await page.getByLabel("Tile package file").setInputFiles({ name: "strait.pmtiles", mimeType: "application/octet-stream", buffer: archive });
+  await expect(page.getByTestId("basemap")).toHaveText("Basemap: tile package strait.pmtiles");
+  // The map's own layers come back on the new basemap: drawing still works.
+  await page.keyboard.press("p");
+  await clickMap(page, 0.5, 0.5);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("annotations").getByText("Untitled point")).toBeVisible();
+
+  // Kept on the device: there after a reload, gone once removed.
+  await page.reload();
+  await expect(page.getByTestId("basemap")).toHaveText("Basemap: tile package strait.pmtiles", { timeout: 30_000 });
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.getByTestId("basemap")).not.toContainText("tile package");
 });
 
 test("an operator can switch to Arabic, laid out right to left, and the choice is kept", async ({ browser }) => {

@@ -54,6 +54,8 @@ import { useAuth } from "./AuthProvider";
 import { Loading, NoticeCard } from "./Screen";
 import { Sidebar, type Mode } from "./Sidebar";
 import { useI18n, type MessageKey } from "@/lib/i18n";
+import { packageStyle } from "@/lib/tilePackages";
+import { useTilePackage } from "@/lib/useTilePackage";
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 const ANNOTATION_LAYERS = ["annotations-fill", "annotations-line", "annotations-point"];
@@ -318,6 +320,9 @@ function MapView({
   // Bumped on every style load so the effects below re-populate fresh sources.
   const [styleVersion, setStyleVersion] = useState(0);
   const [basemap, setBasemap] = useState<"online" | "offline">(mapStyle() === OFFLINE_STYLE ? "offline" : "online");
+  // A map tile package kept on this device (Plan 13), drawn over the bundled basemap.
+  const tiles = useTilePackage();
+  const shownPackage = useRef<string | null>(null);
   const [mode, setMode] = useState<Mode>("select");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -601,6 +606,22 @@ function MapView({
     map.setFilter("annotations-selected", ["==", ["get", "id"], activeSelection ?? ""]);
   }, [activeSelection, styleVersion]);
 
+  // Switch to the tile package when one is loaded, and back when it's removed.
+  const packageKey = tiles.pkg?.key ?? null;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || shownPackage.current === packageKey) return;
+    const had = shownPackage.current;
+    shownPackage.current = packageKey;
+    if (tiles.pkg) {
+      map.setStyle(packageStyle(tiles.pkg.key, tiles.pkg.header, tiles.pkg.metadata), { diff: false });
+      const h = tiles.pkg.header;
+      map.fitBounds([[h.minLon, h.minLat], [h.maxLon, h.maxLat]], { padding: 40, maxZoom: Math.max(h.minZoom, Math.min(h.maxZoom, 9)), duration: 0 });
+    } else if (had) {
+      map.setStyle(basemap === "offline" ? offlineStyle() : mapStyle(), { diff: false });
+    }
+  }, [packageKey, tiles.pkg, basemap]);
+
   // The drawings of the plan moment being stepped through: picked out on the map, which moves to show them.
   const followCoa = follow ? coas.coas.find((c) => c.id === follow.coaId) : undefined;
   const followIds = useMemo(() => {
@@ -698,6 +719,10 @@ function MapView({
         collab={collab}
         feed={feed}
         basemap={basemap}
+        tilePackage={tiles.pkg ? { name: tiles.pkg.name, size: tiles.pkg.size } : null}
+        tileError={tiles.error}
+        onLoadTiles={(f) => void tiles.load(f)}
+        onRemoveTiles={() => void tiles.remove()}
         mode={mode}
         onMode={changeMode}
         draft={draft}

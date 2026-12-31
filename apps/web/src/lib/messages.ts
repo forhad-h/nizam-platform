@@ -252,6 +252,13 @@ const en = {
   "coa.stepShownOne": "1 drawing picked out on the map.",
   "coa.stepBetween": "No phase under way.",
   "coa.stepShown": "{count} drawings picked out on the map.",
+  "basemap.package": "Basemap: tile package {name}",
+  "tiles.load": "Load a tile package",
+  "tiles.replace": "Load another",
+  "tiles.remove": "Remove",
+  "tiles.file": "Tile package file",
+  "tiles.about": "A .pmtiles file adds map detail with no network; it stays on this device until you remove it.",
+  "tiles.kept": "Kept on this device ({size} MB) until you remove it.",
 } as const;
 export type MessageKey = keyof typeof en;
 
@@ -500,6 +507,13 @@ const ar: Partial<Record<MessageKey, string>> = {
   "coa.stepShownOne": "رسم واحد مميز على الخريطة.",
   "coa.stepBetween": "لا مرحلة قيد التنفيذ.",
   "coa.stepShown": "{count} من الرسوم مميزة على الخريطة.",
+  "basemap.package": "الخريطة الأساسية: حزمة البلاطات {name}",
+  "tiles.load": "تحميل حزمة بلاطات",
+  "tiles.replace": "تحميل حزمة أخرى",
+  "tiles.remove": "إزالة",
+  "tiles.file": "ملف حزمة البلاطات",
+  "tiles.about": "يضيف ملف ‎.pmtiles‎ تفاصيل إلى الخريطة دون شبكة، ويبقى على هذا الجهاز إلى أن تزيله.",
+  "tiles.kept": "محفوظة على هذا الجهاز ({size} ميغابايت) إلى أن تزيلها.",
 };
 
 const MESSAGES: Record<Locale, Partial<Record<MessageKey, string>>> = { en, ar };

@@ -12,8 +12,9 @@ import {
   type Room,
   type RoomAccess,
 } from "@nizam/core";
-import { isDatabaseUnavailable, loadDocumentState, storeDocumentState, type AuditEntry, type Pool } from "@nizam/db";
-import { applyCorrections, reviewUpdate, type Correction } from "./guard";
+import { coaStatuses, isDatabaseUnavailable, loadDocumentState, storeDocumentState, type AuditEntry, type Pool } from "@nizam/db";
+import { applyCorrections, diffUpdate, reviewAnnotations, type Correction } from "./guard";
+import { applyPlanCorrections, LOCKED_STATUSES, reviewPlans, type PlanCorrection } from "./plan-guard";
 import { getTracer, lazyCounter, lazyUpDownCounter, withSpan } from "bayt-al-hikma/telemetry";
 
 /**
@@ -154,7 +155,17 @@ export function createCollabServer(opts: CollabServerOptions): Server {
   const accessName = (access: RoomAccess) => (access.admin ? "admin" : access.draw ? "draw" : "read");
 
   // Corrections owed for the message a connection is handling (see guard.ts).
-  const pending = new WeakMap<Connection, Correction[]>();
+  // Which plans are locked, per document, read from the decisions for at most a second (one read per burst of typing).
+  const lockCache = new Map<string, { at: number; ids: Promise<ReadonlySet<string>> }>();
+  const lockedPlans = (name: string): Promise<ReadonlySet<string>> => {
+    const hit = lockCache.get(name);
+    if (hit && Date.now() - hit.at < 1_000) return hit.ids;
+    const ids = coaStatuses(opts.pool, name).then((s) => new Set([...s].filter(([, d]) => LOCKED_STATUSES.has(d.status)).map(([id]) => id)) as ReadonlySet<string>);
+    ids.catch(() => lockCache.delete(name));
+    lockCache.set(name, { at: Date.now(), ids });
+    return ids;
+  };
+  const pending = new WeakMap<Connection, { corrections: Correction[]; plans: PlanCorrection[] }>();
 
   return new Server<CollabContext>({
     name: "nizam-collab",
@@ -259,16 +270,20 @@ export function createCollabServer(opts: CollabServerOptions): Server {
       // y-protocols sync: 1 = SyncStep2 (catch-up), 2 = update.
       if ((type !== 1 && type !== 2) || connection.readOnly || !context?.user) return;
       const author = operatorFor(context.user);
-      const corrections = reviewUpdate(document, payload, author, context.access, labelRange(context.document));
-      if (corrections.length > 0) pending.set(connection, corrections);
+      const diff = diffUpdate(document, payload);
+      const corrections = reviewAnnotations(diff, author, context.access, labelRange(context.document));
+      // Plans (Plan 11): locked while under review or approved, by the decisions the API keeps.
+      const locked = () => lockedPlans(document.name);
+      const plans = await reviewPlans(diff, author, context.access, locked);
+      if (corrections.length > 0 || plans.length > 0) pending.set(connection, { corrections, plans });
     },
 
     /** After it applies: put back what wasn't theirs to change. */
     async afterHandleMessage({ connection, document, context }) {
-      const corrections = pending.get(connection);
-      if (!corrections) return;
+      const held = pending.get(connection);
+      if (!held) return;
       pending.delete(connection);
-      const applied = applyCorrections(document, corrections, POLICY_ORIGIN);
+      const applied = applyCorrections(document, held.corrections, POLICY_ORIGIN) + applyPlanCorrections(document, held.plans, POLICY_ORIGIN);
       if (applied > 0) {
         log(`corrected ${applied} change(s) by ${context.user.username} on ${document.name}`);
         audit("map.change", context.user.username, document.name, "denied", { changesPutBack: applied });

@@ -20,6 +20,7 @@ import { useEffect, useState } from "react";
 import { z } from "zod";
 import { apiUrl } from "./config";
 import { createSseParser } from "./sse";
+import { apiErrorOf } from "./apiErrors";
 
 const payloadSchema = z.object({
   snapshot: trackSnapshotSchema.nullable(),
@@ -48,6 +49,8 @@ export interface TrackFeed {
   status: FeedStatus | null;
   /** Whether the browser's stream to our API is up (separate from the upstream feed). */
   connected: boolean;
+  /** Why the stream is down, when the API said (e.g. access checks unavailable); null otherwise. */
+  problem: string | null;
   region: BBox | null;
   /** What the operator may see of the picture, e.g. ["strait-north:air"]. */
   scope: string[];
@@ -61,6 +64,8 @@ export interface TrackFeed {
 }
 
 class Unauthorized extends Error {}
+/** The API answered but can't serve the stream; the message says why, for the operator. */
+class ApiProblem extends Error {}
 
 /** How many geofence alerts the panel keeps. */
 const MAX_ALERTS = 30;
@@ -78,6 +83,7 @@ export function useTracks(getAccessToken: () => Promise<string>): TrackFeed {
     snapshot: null,
     status: null,
     connected: false,
+    problem: null,
     region: null,
     scope: [],
     classification: "UNCLASSIFIED",
@@ -98,7 +104,7 @@ export function useTracks(getAccessToken: () => Promise<string>): TrackFeed {
         signal,
       });
       if (res.status === 401) throw new Unauthorized();
-      if (!res.ok || !res.body) throw new Error(`API returned ${res.status}`);
+      if (!res.ok || !res.body) throw new ApiProblem(await apiErrorOf(res));
       return res;
     };
 
@@ -116,7 +122,7 @@ export function useTracks(getAccessToken: () => Promise<string>): TrackFeed {
         try {
           const res = await authed("/api/tracks/stream");
           failures = 0;
-          setFeed((f) => ({ ...f, connected: true }));
+          setFeed((f) => ({ ...f, connected: true, problem: null }));
           const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
           const parse = createSseParser();
           for (;;) {
@@ -175,7 +181,7 @@ export function useTracks(getAccessToken: () => Promise<string>): TrackFeed {
           // Stream ended (token expired or API restarting): reconnect straight away.
         } catch (err) {
           if (signal.aborted) return;
-          setFeed((f) => ({ ...f, connected: false }));
+          setFeed((f) => ({ ...f, connected: false, problem: err instanceof ApiProblem ? err.message : null }));
           // A refused token means getAccessToken couldn't renew it; the sign-in screen takes over.
           failures += 1;
           const delay = err instanceof Unauthorized ? 5_000 : Math.min(30_000, 1_000 * 2 ** Math.min(failures, 5));

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { apiUrl } from "./config";
 import { keepValue, keptValue } from "./localCopy";
 import { meSchema, roomInfoSchema, roomListSchema, type LayerInfo, type Me, type RoomInfo } from "./access";
+import { apiErrorOf } from "./apiErrors";
 
 export interface AccessState {
   status: "loading" | "ready" | "error";
@@ -56,7 +57,7 @@ export function useAccess(
         cache: "no-store",
         signal: abort.signal,
       });
-      if (!res.ok) throw new Error(res.status === 503 ? "The access service is unavailable." : `The API answered ${res.status}.`);
+      if (!res.ok) throw new Error(await apiErrorOf(res));
       return res.json() as Promise<unknown>;
     };
     Promise.all([get("/api/me"), get(`/api/rooms/${encodeURIComponent(roomName)}`), get("/api/rooms")])

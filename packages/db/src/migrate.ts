@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
+import { isDatabaseUnavailable } from "./pool";
 
 export const MIGRATIONS_DIR = fileURLToPath(new URL("../migrations/", import.meta.url));
 
@@ -43,4 +44,24 @@ export async function migrate(pool: Pool, dir = MIGRATIONS_DIR): Promise<string[
     client.release();
   }
   return applied;
+}
+
+/**
+ * Migrate once the database answers, trying for a while first, so a service
+ * started before Postgres (or while it restarts) waits instead of exiting.
+ */
+export async function migrateWhenReady(
+  pool: Pool,
+  opts: { attempts?: number; delayMs?: number; log?: (msg: string) => void; dir?: string } = {},
+): Promise<string[]> {
+  const { attempts = 30, delayMs = 2_000, log = (m: string) => console.warn(m) } = opts;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await migrate(pool, opts.dir);
+    } catch (err) {
+      if (attempt >= attempts || !isDatabaseUnavailable(err)) throw err;
+      log(`database not reachable (attempt ${attempt} of ${attempts}); trying again in ${delayMs / 1000}s`);
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+  }
 }

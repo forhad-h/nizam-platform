@@ -536,7 +536,7 @@ export function Sidebar(props: SidebarProps) {
           </p>
         ) : null}
         <p className="text-muted-foreground my-1.5 text-xs" data-testid="feed-status">
-          {!feed.connected && "API unreachable, retrying. "}
+          {!feed.connected && (feed.problem ? `${feed.problem} Retrying. ` : "API unreachable, retrying. ")}
           {status && (
             <>
               Source {status.source}: {status.state.replace("_", " ")}

@@ -672,6 +672,63 @@ describe("api authorization", async () => {
   });
 });
 
+describe("api when what it depends on is down (failure drills)", async () => {
+  const issuer = await createTestIssuer();
+  const cleanups: Array<() => Promise<void> | void> = [];
+  afterEach(async () => {
+    for (const c of cleanups.splice(0)) await c();
+  });
+  const refused = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), { code: "ECONNREFUSED" });
+
+  it("says which dependency is down on /health/ready, and stays live on /health", async () => {
+    const poller = new TrackPoller({ source: new SyntheticSource(3, 1, () => 1_000), bbox, intervalMs: 60_000 });
+    let database = true;
+    const app = await buildApi({
+      poller,
+      bbox,
+      verifier: issuer.verifier("nizam-api"),
+      authorizer: createStaticAuthorizer(),
+      dependencies: { database: async () => database, authorization: async () => true, identity: async () => { throw new Error("timeout"); } },
+    });
+    cleanups.push(() => poller.stop(), () => app.close());
+    const down = await app.inject("/health/ready");
+    expect(down.statusCode).toBe(503);
+    expect(down.json()).toMatchObject({ status: "not ready", dependencies: { database: "ok", authorization: "ok", identity: "down" } });
+    database = false;
+    expect((await app.inject("/health/ready")).json().dependencies.database).toBe("down");
+    expect((await app.inject("/health")).statusCode).toBe(200);
+  });
+
+  it("answers 503 'database unavailable' when the database can't be reached, and recovers", async () => {
+    const poller = new TrackPoller({ source: new SyntheticSource(3, 1, () => 1_000), bbox, intervalMs: 60_000 });
+    let up = false;
+    const app = await buildApi({
+      poller,
+      bbox,
+      verifier: issuer.verifier("nizam-api"),
+      authorizer: createStaticAuthorizer(),
+      coas: {
+        statuses: async () => {
+          if (!up) throw refused;
+          return new Map();
+        },
+        history: async () => [],
+        decide: async () => { throw refused; },
+        between: async () => [],
+        saved: async () => [],
+      },
+    });
+    cleanups.push(() => poller.stop(), () => app.close());
+    const headers = { authorization: `Bearer ${await issuer.token()}` };
+    const res = await app.inject({ url: "/api/rooms/default/coas", headers });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ error: "database unavailable" });
+    // Other faults are still errors, not outages.
+    up = true;
+    expect((await app.inject({ url: "/api/rooms/default/coas", headers })).statusCode).toBe(200);
+  });
+});
+
 describe("loadConfig", () => {
   it("defaults to anonymous OpenSky over the Taiwan Strait", () => {
     const c = loadConfig({});

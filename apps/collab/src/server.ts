@@ -12,7 +12,7 @@ import {
   type Room,
   type RoomAccess,
 } from "@nizam/core";
-import { loadDocumentState, storeDocumentState, type AuditEntry, type Pool } from "@nizam/db";
+import { isDatabaseUnavailable, loadDocumentState, storeDocumentState, type AuditEntry, type Pool } from "@nizam/db";
 import { applyCorrections, reviewUpdate, type Correction } from "./guard";
 import { getTracer, lazyCounter, lazyUpDownCounter, withSpan } from "bayt-al-hikma/telemetry";
 
@@ -35,6 +35,14 @@ export const SESSION_EXPIRED = "Session expired";
 
 /** Close reason when an operator loses access to a room mid-session (e.g. a renewed token with fewer rights). */
 export const ACCESS_REVOKED = "Access to this room was withdrawn";
+/**
+ * Why a map can't be opened while Postgres is down (Plan 18 failure drills).
+ * The server refuses rather than open it empty, which would then be stored
+ * over the saved map; the browser keeps its own copy and tries again.
+ */
+export const MAP_STORAGE_UNAVAILABLE = "Map storage unavailable";
+/** Why a map can't be opened (or kept open on renewal) while the access rules can't be asked. Fails closed. */
+export const ACCESS_CHECKS_UNAVAILABLE = "Access checks unavailable";
 
 /** What each authenticated connection carries. */
 export interface CollabContext {
@@ -67,6 +75,8 @@ export interface CollabServerOptions {
   log?: (msg: string) => void;
   /** The hash-chained audit log (Plan 15): opening maps, renewals refused, changes put back. */
   audit?: { record(entry: AuditEntry): void };
+  /** What the server needs to open maps, each checked by /health/ready (Plan 18 failure drills). */
+  dependencies?: Record<string, () => Promise<boolean>>;
 }
 
 /**
@@ -132,7 +142,9 @@ export function createCollabServer(opts: CollabServerOptions): Server {
     try {
       access = await roomAccess(opts.authorizer, user, room);
     } catch (err) {
-      throw deny(documentName, err instanceof Error ? err.message : String(err), user.username, action, "error");
+      // The detail goes to the log and the audit log; the browser only hears that access can't be checked.
+      deny(documentName, err instanceof Error ? err.message : String(err), user.username, action, "error");
+      throw { reason: ACCESS_CHECKS_UNAVAILABLE, unavailable: true };
     }
     if (!access.read) {
       throw deny(documentName, `${user.username} may not open ${document.layer ? `the ${document.layer} layer of room` : "room"} "${room.name}"`, user.username, action);
@@ -159,6 +171,14 @@ export function createCollabServer(opts: CollabServerOptions): Server {
         response.writeHead(200, { "content-type": "application/json" });
         response.end(JSON.stringify({ status: "ok" }));
         // An empty rejection tells Hocuspocus the request has been handled.
+        return Promise.reject();
+      }
+      if (request.url === "/health/ready") {
+        const names = Object.keys(opts.dependencies ?? {});
+        const results = await Promise.all(names.map((n) => opts.dependencies![n]!().catch(() => false)));
+        const ready = results.every(Boolean);
+        response.writeHead(ready ? 200 : 503, { "content-type": "application/json" });
+        response.end(JSON.stringify({ status: ready ? "ready" : "not ready", dependencies: Object.fromEntries(names.map((n, i) => [n, results[i] ? "ok" : "down"])) }));
         return Promise.reject();
       }
     },
@@ -220,7 +240,9 @@ export function createCollabServer(opts: CollabServerOptions): Server {
       });
       if (user.sub !== context.user.sub) throw deny(documentName, "token belongs to a different operator", context.user.username, "map.renew");
       const { room, document, access } = await authorize(user, documentName, "map.renew").catch((err: unknown) => {
-        throw { reason: ACCESS_REVOKED, code: 4403, cause: err };
+        // No decision still ends the session (fail closed), but says why: the rules couldn't be asked, not that access was withdrawn.
+        const unavailable = typeof err === "object" && err !== null && "unavailable" in err;
+        throw { reason: unavailable ? ACCESS_CHECKS_UNAVAILABLE : ACCESS_REVOKED, code: unavailable ? 4503 : 4403, cause: err };
       });
       connection.readOnly = !access.draw;
       if (accessName(access) !== accessName(context.access)) audit("map.renew", user.username, documentName, "allowed", { access: accessName(access) });
@@ -268,7 +290,15 @@ export function createCollabServer(opts: CollabServerOptions): Server {
 
     extensions: [
       new Database({
-        fetch: async ({ documentName }) => loadDocumentState(opts.pool, documentName),
+        fetch: async ({ documentName }) => {
+          try {
+            return await loadDocumentState(opts.pool, documentName);
+          } catch (err) {
+            if (!isDatabaseUnavailable(err)) throw err;
+            log(`cannot open ${documentName}: ${err instanceof Error ? err.message : String(err)}`);
+            throw Object.assign(new Error(MAP_STORAGE_UNAVAILABLE, { cause: err }), { reason: MAP_STORAGE_UNAVAILABLE });
+          }
+        },
         store: async ({ documentName, state, document }) => {
           const annotations = listAnnotations(document);
           // Unlabelled annotations (from before Plan 06) count as the document's level.

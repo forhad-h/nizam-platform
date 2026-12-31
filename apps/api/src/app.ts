@@ -39,7 +39,7 @@ import {
   type Track,
   type TrackSnapshot,
 } from "@nizam/core";
-import { CoaConflict, type AuditCheck, type AuditEntry, type AuditRow, type CoaDecision, type PictureEvent } from "@nizam/db";
+import { CoaConflict, isDatabaseUnavailable, type AuditCheck, type AuditEntry, type AuditRow, type CoaDecision, type PictureEvent } from "@nizam/db";
 import type { FeedPoller, TrackPoller } from "@nizam/feeds";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { AlertSource, RawAlert } from "./geofences";
@@ -148,6 +148,12 @@ export interface BuildApiOptions {
   logger?: boolean | { stream: NodeJS.WritableStream };
   /** Comment line sent to keep idle SSE connections open through proxies. */
   heartbeatMs?: number;
+  /**
+   * What the API needs to answer, each checked by /health/ready (Plan 18
+   * failure drills): e.g. the database, the access rules, the identity provider.
+   * Each check resolves true when that dependency answers.
+   */
+  dependencies?: Record<string, () => Promise<boolean>>;
 }
 
 /** The most aircraft history a bundle carries, in hours. */
@@ -270,10 +276,23 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
       request.log.error({ err }, "cannot check access");
       return reply.code(503).send({ error: "authorization service unavailable" });
     }
+    if (isDatabaseUnavailable(err)) {
+      request.log.error({ err }, "cannot reach the database");
+      return reply.code(503).send({ error: "database unavailable" });
+    }
     return reply.send(err);
   });
 
+  // Liveness: the process answers. Readiness: what it needs answers too, so a
+  // load balancer stops sending operators here while, say, the database is down.
   app.get("/health", async () => ({ status: "ok", feed: opts.poller.status.state }));
+  app.get("/health/ready", async (_request, reply) => {
+    const names = Object.keys(opts.dependencies ?? {});
+    const results = await Promise.all(names.map((n) => opts.dependencies![n]!().catch(() => false)));
+    const dependencies = Object.fromEntries(names.map((n, i) => [n, results[i] ? "ok" : "down"]));
+    const ready = results.every(Boolean);
+    return reply.code(ready ? 200 : 503).send({ status: ready ? "ready" : "not ready", dependencies, feed: opts.poller.status.state });
+  });
 
   /** Who the API thinks you are, with the attributes the policies look at. */
   app.get("/api/me", async (request) => {

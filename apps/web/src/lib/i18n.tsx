@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { dirOf, LOCALES, translate, type Locale, type MessageKey } from "./messages";
 
-export { dirOf, LOCALE_NAMES, LOCALES, translate, untranslated, type Locale, type MessageKey } from "./messages";
+export { clockTime, dirOf, LOCALE_NAMES, LOCALES, timeAgo, translate, untranslated, type Locale, type MessageKey } from "./messages";
 
 /**
  * Languages (Plan 18): English, and Arabic laid out right to left. The

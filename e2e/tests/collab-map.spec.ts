@@ -758,6 +758,10 @@ test("an operator can switch to Arabic, laid out right to left, and the choice i
   await expect(page.locator("html")).toHaveAttribute("lang", "ar");
   await expect(page.getByTestId("collab-status")).toHaveText("مباشر");
   await expect(page.getByText("مسارات العمل (0)")).toBeVisible();
+  // The sidebar's own panels too: drawing tools, the air picture and replay.
+  await expect(page.getByRole("toolbar", { name: "أدوات الرسم" }).getByRole("button", { name: "منطقة" })).toBeVisible();
+  await expect(page.getByTestId("replay-start")).toHaveText("إعادة العرض");
+  await expect(page.getByTestId("feed-status")).toContainText("المصدر synthetic");
   // The sidebar moves to the right of the map.
   const side = (await page.getByTestId("sidebar").boundingBox())!;
   const map = (await page.getByTestId("map").boundingBox())!;

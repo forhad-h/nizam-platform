@@ -58,7 +58,7 @@ import { packageStyle } from "@/lib/tilePackages";
 import { useTilePackage } from "@/lib/useTilePackage";
 import { densityPoints, drawablePaths, extendPaths, type TrackPath } from "@/lib/densePicture";
 import type { DenseChoice } from "@/lib/denseLayers";
-import type { MapboxOverlay } from "@deck.gl/mapbox";
+import type { MapLibreOverlay } from "@deck.gl/maplibre";
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 const ANNOTATION_LAYERS = ["annotations-fill", "annotations-line", "annotations-point"];
@@ -612,7 +612,7 @@ function MapView({
   }, [activeSelection, styleVersion]);
 
   // The dense-picture layers: paths built from the pictures received, drawn with deck.gl (loaded on first use).
-  const overlayRef = useRef<MapboxOverlay | null>(null);
+  const overlayRef = useRef<MapLibreOverlay | null>(null);
   const pathsRef = useRef(new Map<string, TrackPath>());
   const pathsMode = useRef(replay.active);
   useEffect(() => {

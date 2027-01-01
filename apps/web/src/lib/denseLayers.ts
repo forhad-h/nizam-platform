@@ -1,7 +1,7 @@
 import type { Layer } from "@deck.gl/core";
 import { HeatmapLayer, HexagonLayer } from "@deck.gl/aggregation-layers";
 import { PathLayer } from "@deck.gl/layers";
-import { MapboxOverlay } from "@deck.gl/mapbox";
+import { MapLibreOverlay } from "@deck.gl/maplibre";
 import type { Map as MapLibreMap } from "maplibre-gl";
 
 /**
@@ -77,8 +77,8 @@ export function denseLayers(choice: DenseChoice, data: DenseData): Layer[] {
 }
 
 /** Adds the deck.gl overlay to a map, drawn over it on its own canvas. */
-export function addOverlay(map: MapLibreMap): MapboxOverlay {
-  const overlay = new MapboxOverlay({ interleaved: false, layers: [] });
+export function addOverlay(map: MapLibreMap): MapLibreOverlay {
+  const overlay = new MapLibreOverlay({ interleaved: false, layers: [] });
   map.addControl(overlay);
   return overlay;
 }

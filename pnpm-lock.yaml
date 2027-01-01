@@ -114,9 +114,9 @@ importers:
       '@deck.gl/layers':
         specifier: ^10.0.0
         version: 10.0.0(@deck.gl/core@10.0.0(apache-arrow@21.2.0)(sharp@0.35.6(@types/node@22.20.8)))(@loaders.gl/core@5.0.11(sharp@0.35.6(@types/node@22.20.8)))(@luma.gl/core@10.0.7(apache-arrow@21.2.0))(@luma.gl/engine@10.0.7(@luma.gl/core@10.0.7(apache-arrow@21.2.0))(@luma.gl/shaders@10.0.7(apache-arrow@21.2.0))(apache-arrow@21.2.0))(apache-arrow@21.2.0)
-      '@deck.gl/mapbox':
+      '@deck.gl/maplibre':
         specifier: ^10.0.0
-        version: 10.0.0(@deck.gl/core@10.0.0(apache-arrow@21.2.0)(sharp@0.35.6(@types/node@22.20.8)))(@luma.gl/core@10.0.7(apache-arrow@21.2.0))(@math.gl/geospatial@5.0.7(apache-arrow@21.2.0))(apache-arrow@21.2.0)
+        version: 10.0.0(@deck.gl/core@10.0.0(apache-arrow@21.2.0)(sharp@0.35.6(@types/node@22.20.8)))(@luma.gl/core@10.0.7(apache-arrow@21.2.0))(apache-arrow@21.2.0)(maplibre-gl@6.22.0(@types/react@19.3.4)(react@19.3.1))
       '@hocuspocus/provider':
         specifier: ^4.11.0
         version: 4.11.0(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33)
@@ -417,12 +417,12 @@ packages:
       '@luma.gl/core': ~10.0.7
       '@luma.gl/engine': ~10.0.7
 
-  '@deck.gl/mapbox@10.0.0':
-    resolution: {integrity: sha512-khFAEvpeoQHVznsuQ8eOuvIjlyWlbEkGC2E5h2nYSXZ9ntf5Vs7vd6ceOQbLjhxVHW/UpYb+mEY9+TIteadwqw==}
+  '@deck.gl/maplibre@10.0.0':
+    resolution: {integrity: sha512-qnqjiejEtudavjMNZMwDCwBTr6ynlutxBYuBRjna4R2u8QPByCFC9/2C/UZodryw7saz/fO8TXZ78GnZfbo+vg==}
     peerDependencies:
       '@deck.gl/core': ~10.0.0
       '@luma.gl/core': ~10.0.7
-      '@math.gl/geospatial': ~5.0.6
+      maplibre-gl: ^4.5.1 || ^5.0.0 || ^6.0.0
 
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
@@ -4446,12 +4446,12 @@ snapshots:
       - ml-matrix
       - texture-compressor
 
-  '@deck.gl/mapbox@10.0.0(@deck.gl/core@10.0.0(apache-arrow@21.2.0)(sharp@0.35.6(@types/node@22.20.8)))(@luma.gl/core@10.0.7(apache-arrow@21.2.0))(@math.gl/geospatial@5.0.7(apache-arrow@21.2.0))(apache-arrow@21.2.0)':
+  '@deck.gl/maplibre@10.0.0(@deck.gl/core@10.0.0(apache-arrow@21.2.0)(sharp@0.35.6(@types/node@22.20.8)))(@luma.gl/core@10.0.7(apache-arrow@21.2.0))(apache-arrow@21.2.0)(maplibre-gl@6.22.0(@types/react@19.3.4)(react@19.3.1))':
     dependencies:
       '@deck.gl/core': 10.0.0(apache-arrow@21.2.0)(sharp@0.35.6(@types/node@22.20.8))
       '@luma.gl/core': 10.0.7(apache-arrow@21.2.0)
       '@math.gl/core': 5.0.7(apache-arrow@21.2.0)
-      '@math.gl/geospatial': 5.0.7(apache-arrow@21.2.0)
+      maplibre-gl: 6.22.0(@types/react@19.3.4)(react@19.3.1)
     transitivePeerDependencies:
       - apache-arrow
 

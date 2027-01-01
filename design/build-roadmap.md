@@ -25,7 +25,7 @@ Each decision has a record in [design/adr](adr/README.md).
 | Next.js 14 | **Next.js 16** (App Router, React 19) | Current stable; 14 is past its support window. |
 | tRPC and GraphQL | **Typed REST + SSE now**, shared zod schemas in `@nizam/core` | The slice needs two endpoints and a stream. We revisit tRPC when the domain services grow (Plan 11); GraphQL is dropped unless a client needs it. |
 | Kafka + Flink from the start | **In-process poller now**, NATS JetStream or Kafka in Plan 07 | No point running a broker for one feed. The broker arrives with the al-Idrisi integration, where it carries real volume. |
-| Redis for presence | **Yjs awareness** through Hocuspocus | Presence already rides the collaboration socket. Redis comes in when the collab server scales horizontally (Plan 18). |
+| Redis for presence | **Yjs awareness** through Hocuspocus | Presence already rides the collaboration socket. Several collab servers share changes and presence through Postgres instead ([ADR 0014](adr/0014-collab-servers-share-maps-through-postgres.md)); Redis stays the way up if that is ever too slow. |
 | TimescaleDB in the base schema | **Plain PostGIS now**, TimescaleDB in Plan 06 | Nothing stores time series until track history lands. |
 | shadcn/ui + Tailwind | **Plain CSS** for the first slice, shadcn/ui + Tailwind CSS v4 from Plan 05 | Kept the first PR small; the design system arrived with role-based UI composition. shadcn components live in `apps/web/src/components/ui`. |
 | UNCLASS / FOUO / CONFIDENTIAL / SECRET | The shared codes: UNCLASSIFIED, CUI, CONFIDENTIAL, SECRET, TOP_SECRET | One vocabulary across the five platforms (bayt-al-hikma); FOUO is now CUI. |

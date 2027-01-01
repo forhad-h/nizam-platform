@@ -110,3 +110,45 @@ jobs:
           path: e2e/playwright-report
           retention-days: 7
           if-no-files-found: ignore
+
+  images:
+    # The images (API and collab server, web app, fusion service) have no HIGH or
+    # CRITICAL vulnerability with a fix available, each has an SBOM, and each is
+    # pushed to a registry of the job's own, signed by digest and its SBOM attested
+    # with Sigstore's keyless signing, then verified as a deploy would (design
+    # record 0015). The same steps as Ibn Majid and the other platforms.
+    name: Images (vulnerability scan, SBOM, signed and verified)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      # Keyless signing: a short-lived certificate for this workflow run.
+      id-token: write
+    services:
+      registry:
+        image: registry:2
+        ports: ["5000:5000"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the services, web and fusion images
+        run: |
+          docker build -t nizam-services:ci .
+          docker build -f apps/web/Dockerfile -t nizam-web:ci .
+          docker build -t nizam-fusion:ci services/fusion
+      - name: Scan the images and write their SBOMs
+        run: scripts/image-scan.sh nizam-services:ci nizam-web:ci nizam-fusion:ci
+      - uses: sigstore/cosign-installer@v3
+      - name: Push, sign, attest the SBOMs and verify (registry on localhost)
+        # A pull request from a fork gets no signing identity; the scan still runs.
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          REGISTRY: localhost:5000
+          TAG: ${{ github.sha }}
+        run: scripts/image-sign.sh nizam-services:ci nizam-web:ci nizam-fusion:ci
+      - name: SBOMs and scan results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-sboms
+          path: .tmp/images/
+          if-no-files-found: ignore

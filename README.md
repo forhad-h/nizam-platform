@@ -111,6 +111,7 @@ pnpm audit:verify                # checks the audit log's hash chain in DATABASE
 pnpm build                       # production build of the web app
 pnpm --filter @nizam/e2e install-browser && pnpm test:e2e   # browser test: operators sign in and share a map (needs services:up + pnpm build)
 NIZAM_COLLAB_RELAY=postgres COLLAB_PORT=1235 pnpm --filter @nizam/collab start   # a second collab server sharing maps with the first (start both with the setting)
+docker build -t nizam-services:dev . && docker build -f apps/web/Dockerfile -t nizam-web:dev .   # container images; scripts/image-scan.sh scans them
 pnpm drill                    # failure drills: stops Postgres, Cerbos and Keycloak in turn and checks recovery (local stack only; see design/failure-drills.md)
 ```
 

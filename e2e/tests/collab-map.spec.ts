@@ -816,7 +816,7 @@ test("a map tile package loaded from the device is drawn and kept for next time"
   await expect(page.getByTestId("basemap")).not.toContainText("tile package");
 });
 
-test("the dense-picture layers draw over the map on the GPU without errors", async ({ browser }) => {
+test("the dense-picture layers and the 3D view draw over the map on the GPU without errors", async ({ browser }) => {
   const url = roomUrl();
   const page = await openPage(browser);
   const errors: string[] = [];
@@ -833,6 +833,19 @@ test("the dense-picture layers draw over the map on the GPU without errors", asy
   // A few more pictures arrive and the layers keep up.
   await page.waitForTimeout(5_000);
   for (const name of ["Density heatmap", "Aircraft per hexagon", "Paths, last 30 minutes"]) await layers.getByLabel(name).uncheck();
+
+  // The 3D view: a geofence becomes a wall and aircraft stand at their altitude, on the same map.
+  await page.keyboard.press("g");
+  for (const [x, y] of [[0.4, 0.4], [0.6, 0.4], [0.6, 0.6]] as const) await clickMap(page, x, y);
+  await page.keyboard.press("Enter");
+  await page.getByTestId("annotations").getByText("Untitled area").click();
+  await page.getByTestId("geofence").selectOption("critical");
+  await layers.getByLabel("3D view: aircraft at their altitude").check();
+  await page.waitForTimeout(3_000);
+  await expect(page.getByTestId("map").locator("canvas")).toHaveCount(2);
+  // Drawing and the sidebar still work while tilted.
+  await expect(page.getByTestId("annotations").getByText("Untitled area")).toBeVisible();
+  await layers.getByLabel("3D view: aircraft at their altitude").uncheck();
   expect(errors).toEqual([]);
 });
 

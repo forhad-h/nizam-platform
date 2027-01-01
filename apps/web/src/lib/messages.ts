@@ -263,6 +263,7 @@ const en = {
   "dense.heatmap": "Density heatmap",
   "dense.hexagons": "Aircraft per hexagon",
   "dense.paths": "Paths, last 30 minutes",
+  "dense.threeD": "3D view: aircraft at their altitude",
 } as const;
 export type MessageKey = keyof typeof en;
 
@@ -522,6 +523,7 @@ const ar: Partial<Record<MessageKey, string>> = {
   "dense.heatmap": "خريطة حرارية للكثافة",
   "dense.hexagons": "الطائرات لكل سداسي",
   "dense.paths": "المسارات، آخر 30 دقيقة",
+  "dense.threeD": "عرض ثلاثي الأبعاد: الطائرات على ارتفاعها",
 };
 
 const MESSAGES: Record<Locale, Partial<Record<MessageKey, string>>> = { en, ar };

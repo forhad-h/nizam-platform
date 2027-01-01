@@ -56,7 +56,7 @@ import { Sidebar, type Mode } from "./Sidebar";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { packageStyle } from "@/lib/tilePackages";
 import { useTilePackage } from "@/lib/useTilePackage";
-import { densityPoints, drawablePaths, extendPaths, type TrackPath } from "@/lib/densePicture";
+import { aircraftInThreeD, densityPoints, drawablePaths, drawablePaths3d, extendPaths, type TrackPath } from "@/lib/densePicture";
 import type { DenseChoice } from "@/lib/denseLayers";
 import type { MapLibreOverlay } from "@deck.gl/maplibre";
 
@@ -334,7 +334,7 @@ function MapView({
   const [showAircraft, setShowAircraft] = useState(true);
   const [showQuakes, setShowQuakes] = useState(true);
   // GPU layers for a dense picture (Plan 17), off until an operator turns one on.
-  const [dense, setDense] = useState<DenseChoice>({ heatmap: false, hexagons: false, paths: false });
+  const [dense, setDense] = useState<DenseChoice>({ heatmap: false, hexagons: false, paths: false, threeD: false });
 
   const level = roomLevel(roomInfo.classification);
   const collab = useCollab(room, level, access, layers, operator, auth);
@@ -625,19 +625,35 @@ function MapView({
   }, [feed.snapshot, replay.active]);
   useEffect(() => {
     const map = mapRef.current;
-    const wanted = dense.heatmap || dense.hexagons || dense.paths;
+    const wanted = dense.heatmap || dense.hexagons || dense.paths || dense.threeD;
     if (!map || (!wanted && !overlayRef.current)) return;
     let live = true;
     void import("@/lib/denseLayers").then(({ addOverlay, denseLayers }) => {
       if (!live) return;
       const overlay = (overlayRef.current ??= addOverlay(map));
       const tracks = showAircraft ? (feed.snapshot?.tracks ?? []) : [];
-      overlay.setProps({ layers: denseLayers(dense, { points: densityPoints(tracks), paths: showAircraft ? drawablePaths(pathsRef.current) : [] }) });
+      const paths = !showAircraft ? [] : dense.threeD ? drawablePaths3d(pathsRef.current) : drawablePaths(pathsRef.current);
+      const threeD = dense.threeD
+        ? {
+            aircraft: aircraftInThreeD(tracks),
+            geofences: shownAnnotations.flatMap((a) =>
+              a.role === "geofence" && a.kind === "polygon" ? [{ id: a.id, ring: displayPath(a.coordinates), severity: a.severity ?? "warning" }] : [],
+            ),
+          }
+        : undefined;
+      overlay.setProps({ layers: denseLayers(dense, { points: densityPoints(tracks), paths, threeD }) });
     });
     return () => {
       live = false;
     };
-  }, [dense, feed.snapshot, showAircraft]);
+  }, [dense, feed.snapshot, showAircraft, shownAnnotations]);
+
+  // The 3D view tilts the map (and turns it a little, so heights read); 2D lays it flat again.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.easeTo(dense.threeD ? { pitch: 55, bearing: -15, duration: 700 } : { pitch: 0, bearing: 0, duration: 500 });
+  }, [dense.threeD]);
 
   // Switch to the tile package when one is loaded, and back when it's removed.
   const packageKey = tiles.pkg?.key ?? null;

@@ -63,3 +63,25 @@ export function drawablePaths(paths: ReadonlyMap<string, TrackPath>): Array<{ ke
 export function densityPoints(tracks: readonly Track[]): Array<[number, number]> {
   return tracks.filter((t) => !t.onGround).map((t) => [t.lon, t.lat]);
 }
+
+/** How much heights are stretched in the 3D view, so cruising altitudes read at regional zoom. */
+export const HEIGHT_SCALE = 3;
+
+/**
+ * Aircraft at their altitude for the 3D view: metres times HEIGHT_SCALE.
+ * An aircraft whose altitude is unknown or withheld stays on the ground,
+ * marked as such, rather than placed at a made-up height.
+ */
+export function aircraftInThreeD(tracks: readonly Track[]): Array<{ key: string; position: [number, number, number]; known: boolean }> {
+  return tracks.map((t) => {
+    const known = t.altitudeM !== null && !t.onGround;
+    return { key: trackKey(t), position: [t.lon, t.lat, known ? Math.max(0, t.altitudeM!) * HEIGHT_SCALE : 0], known };
+  });
+}
+
+/** Paths with heights for the 3D view (points without a height sit on the ground). */
+export function drawablePaths3d(paths: ReadonlyMap<string, TrackPath>): Array<{ key: string; path: [number, number, number][] }> {
+  return [...paths.values()]
+    .filter((p) => p.points.length >= 2)
+    .map((p) => ({ key: p.key, path: p.points.map((q) => [q.lon, q.lat, Math.max(0, q.altitudeM ?? 0) * HEIGHT_SCALE] as [number, number, number]) }));
+}

@@ -15,6 +15,7 @@ import {
 import { coaStatuses, isDatabaseUnavailable, loadDocumentState, storeDocumentState, type AuditEntry, type Pool } from "@nizam/db";
 import { applyCorrections, diffUpdate, reviewAnnotations, type Correction } from "./guard";
 import { applyPlanCorrections, LOCKED_STATUSES, reviewPlans, type PlanCorrection } from "./plan-guard";
+import { PostgresRelay } from "./relay";
 import { getTracer, lazyCounter, lazyUpDownCounter, withSpan } from "bayt-al-hikma/telemetry";
 
 /**
@@ -76,6 +77,11 @@ export interface CollabServerOptions {
   log?: (msg: string) => void;
   /** The hash-chained audit log (Plan 15): opening maps, renewals refused, changes put back. */
   audit?: { record(entry: AuditEntry): void };
+  /**
+   * Share maps with other collab servers through Postgres (Plan 18), so
+   * operators connected to different servers see each other's changes and cursors.
+   */
+  relay?: boolean;
   /** What the server needs to open maps, each checked by /health/ready (Plan 18 failure drills). */
   dependencies?: Record<string, () => Promise<boolean>>;
 }
@@ -165,6 +171,7 @@ export function createCollabServer(opts: CollabServerOptions): Server {
     lockCache.set(name, { at: Date.now(), ids });
     return ids;
   };
+  const relay = opts.relay ? new PostgresRelay({ pool: opts.pool, log }) : null;
   const pending = new WeakMap<Connection, { corrections: Correction[]; plans: PlanCorrection[] }>();
 
   return new Server<CollabContext>({
@@ -185,8 +192,10 @@ export function createCollabServer(opts: CollabServerOptions): Server {
         return Promise.reject();
       }
       if (request.url === "/health/ready") {
-        const names = Object.keys(opts.dependencies ?? {});
-        const results = await Promise.all(names.map((n) => opts.dependencies![n]!().catch(() => false)));
+        // With the relay on, hearing the other servers is needed too.
+        const checks: Record<string, () => Promise<boolean>> = { ...opts.dependencies, ...(relay ? { relay: async () => relay.listening } : {}) };
+        const names = Object.keys(checks);
+        const results = await Promise.all(names.map((n) => checks[n]!().catch(() => false)));
         const ready = results.every(Boolean);
         response.writeHead(ready ? 200 : 503, { "content-type": "application/json" });
         response.end(JSON.stringify({ status: ready ? "ready" : "not ready", dependencies: Object.fromEntries(names.map((n, i) => [n, results[i] ? "ok" : "down"])) }));
@@ -304,6 +313,7 @@ export function createCollabServer(opts: CollabServerOptions): Server {
     },
 
     extensions: [
+      ...(relay ? [relay] : []),
       new Database({
         fetch: async ({ documentName }) => {
           try {

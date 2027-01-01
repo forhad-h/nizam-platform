@@ -17,3 +17,4 @@ Each record says what was decided, why, and what it costs, so a later change can
 | [0011](0011-shared-monitoring-through-the-collector.md) | Monitoring through the shared OpenTelemetry Collector | Accepted |
 | [0012](0012-records-shown-at-the-room-level.md) | What a room shares is written at the room's level | Accepted |
 | [0013](0013-deck-gl-over-maplibre-for-3d-and-dense-layers.md) | deck.gl over MapLibre for dense and 3D layers, not Cesium | Accepted |
+| [0014](0014-collab-servers-share-maps-through-postgres.md) | Collab servers share maps through Postgres, not Redis | Accepted |

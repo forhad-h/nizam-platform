@@ -18,6 +18,7 @@
     "@nizam/db": "workspace:*",
     "@opentelemetry/api": "~1.10.0",
     "bayt-al-hikma": "https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.19.0/bayt-al-hikma-0.19.0.tgz",
+    "y-protocols": "^1.0.7",
     "yjs": "^13.6.33"
   },
   "devDependencies": {

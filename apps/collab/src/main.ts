@@ -34,6 +34,8 @@ const server = createCollabServer({
   authorizer,
   port: Number(process.env.COLLAB_PORT ?? 1234),
   stopOnSignals: false,
+  // Several collab servers behind one address share maps through Postgres (Plan 18).
+  relay: process.env.NIZAM_COLLAB_RELAY === "postgres",
   dependencies: {
     database: () => databaseReady(pool),
     authorization: () => httpReady(cerbosReadyUrl(authorizer.url)),

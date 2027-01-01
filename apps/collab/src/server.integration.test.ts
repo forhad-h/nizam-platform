@@ -190,13 +190,16 @@ describe.skipIf(!DATABASE_URL)("collab server (Postgres)", () => {
   });
 
   it("keeps the socket open across token refreshes, and closes it when the session ends", async () => {
-    // Tokens live 2s; the server asks for a fresh one 1.5s before expiry.
+    // Tokens live 3s; the server asks for a fresh one 1.5s before expiry. Expiry is
+    // in whole seconds, so with 2s tokens a renewal could come back in the same
+    // second with the same expiry, which the server (rightly) doesn't count as
+    // newer; from 3s up, the renewal always lands in a later second.
     const shortServer = await start(1_500);
     try {
-      const short = () => issuer.token({ sub: "user-amira", ttlSec: 2 });
+      const short = () => issuer.token({ sub: "user-amira", ttlSec: 3 });
       const refreshing = connect(shortServer, docName, short);
       await until(() => refreshing.provider.isSynced, "sync");
-      await new Promise((r) => setTimeout(r, 3_500));
+      await new Promise((r) => setTimeout(r, 4_500));
       expect(refreshing.closes).toEqual([]);
       expect(refreshing.provider.isSynced).toBe(true);
       refreshing.provider.destroy();

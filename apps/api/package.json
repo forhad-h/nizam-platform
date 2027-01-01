@@ -20,6 +20,7 @@
     "@opentelemetry/api": "~1.10.0",
     "bayt-al-hikma": "https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.19.0/bayt-al-hikma-0.19.0.tgz",
     "fastify": "^5.12.10",
+    "tsx": "^4.23.16",
     "yjs": "^13.6.33"
   }
 }

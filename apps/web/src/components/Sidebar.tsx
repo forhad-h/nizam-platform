@@ -41,6 +41,7 @@ import { BundlePanel } from "./BundlePanel";
 import { CoaPanel } from "./CoaPanel";
 import { ReviewPanel } from "./ReviewPanel";
 import { clockTime, LOCALE_NAMES, LOCALES, timeAgo, useI18n, type Locale } from "@/lib/i18n";
+import type { DenseChoice } from "@/lib/denseLayers";
 
 export type Mode = "select" | AnnotationKind;
 
@@ -89,6 +90,9 @@ interface SidebarProps {
   onClearAll: () => void;
   showAircraft: boolean;
   onToggleAircraft: (show: boolean) => void;
+  /** GPU layers for a dense picture (Plan 17). */
+  dense: DenseChoice;
+  onDense: (choice: DenseChoice) => void;
   showQuakes: boolean;
   onToggleQuakes: (show: boolean) => void;
   /** Replay of the recorded air picture (Plan 16). */
@@ -592,6 +596,15 @@ export function Sidebar(props: SidebarProps) {
           {props.tilePackage ? t("basemap.package", { name: props.tilePackage.name }) : t(props.basemap === "online" ? "basemap.online" : "basemap.offline")}
         </p>
         <TilePackageControls pkg={props.tilePackage} error={props.tileError} onLoad={props.onLoadTiles} onRemove={props.onRemoveTiles} />
+        <fieldset className="mt-2 space-y-0.5 text-xs" data-testid="dense-layers">
+          <legend className="text-muted-foreground mb-0.5 font-medium">{t("dense.title")}</legend>
+          {(["heatmap", "hexagons", "paths"] as const).map((k) => (
+            <label key={k} className="flex items-center gap-2">
+              <input type="checkbox" className="accent-primary" checked={props.dense[k]} onChange={(e) => props.onDense({ ...props.dense, [k]: e.target.checked })} />
+              <span>{t(`dense.${k}`)}</span>
+            </label>
+          ))}
+        </fieldset>
         <ReplayControls replay={props.replay} />
       </Section>
     ),

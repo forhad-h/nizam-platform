@@ -56,6 +56,9 @@ import { Sidebar, type Mode } from "./Sidebar";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { packageStyle } from "@/lib/tilePackages";
 import { useTilePackage } from "@/lib/useTilePackage";
+import { densityPoints, drawablePaths, extendPaths, type TrackPath } from "@/lib/densePicture";
+import type { DenseChoice } from "@/lib/denseLayers";
+import type { MapLibreOverlay } from "@deck.gl/maplibre";
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 const ANNOTATION_LAYERS = ["annotations-fill", "annotations-line", "annotations-point"];
@@ -330,6 +333,8 @@ function MapView({
   const [follow, setFollow] = useState<{ coaId: string; at: number } | null>(null);
   const [showAircraft, setShowAircraft] = useState(true);
   const [showQuakes, setShowQuakes] = useState(true);
+  // GPU layers for a dense picture (Plan 17), off until an operator turns one on.
+  const [dense, setDense] = useState<DenseChoice>({ heatmap: false, hexagons: false, paths: false });
 
   const level = roomLevel(roomInfo.classification);
   const collab = useCollab(room, level, access, layers, operator, auth);
@@ -606,6 +611,34 @@ function MapView({
     map.setFilter("annotations-selected", ["==", ["get", "id"], activeSelection ?? ""]);
   }, [activeSelection, styleVersion]);
 
+  // The dense-picture layers: paths built from the pictures received, drawn with deck.gl (loaded on first use).
+  const overlayRef = useRef<MapLibreOverlay | null>(null);
+  const pathsRef = useRef(new Map<string, TrackPath>());
+  const pathsMode = useRef(replay.active);
+  useEffect(() => {
+    // Live and replayed pictures don't mix in one path.
+    if (pathsMode.current !== replay.active) {
+      pathsMode.current = replay.active;
+      pathsRef.current = new Map();
+    }
+    pathsRef.current = extendPaths(pathsRef.current, feed.snapshot, replay.active ? (feed.snapshot?.fetchedAt ?? Date.now()) : Date.now());
+  }, [feed.snapshot, replay.active]);
+  useEffect(() => {
+    const map = mapRef.current;
+    const wanted = dense.heatmap || dense.hexagons || dense.paths;
+    if (!map || (!wanted && !overlayRef.current)) return;
+    let live = true;
+    void import("@/lib/denseLayers").then(({ addOverlay, denseLayers }) => {
+      if (!live) return;
+      const overlay = (overlayRef.current ??= addOverlay(map));
+      const tracks = showAircraft ? (feed.snapshot?.tracks ?? []) : [];
+      overlay.setProps({ layers: denseLayers(dense, { points: densityPoints(tracks), paths: showAircraft ? drawablePaths(pathsRef.current) : [] }) });
+    });
+    return () => {
+      live = false;
+    };
+  }, [dense, feed.snapshot, showAircraft]);
+
   // Switch to the tile package when one is loaded, and back when it's removed.
   const packageKey = tiles.pkg?.key ?? null;
   useEffect(() => {
@@ -755,6 +788,8 @@ function MapView({
         showQuakes={showQuakes}
         onToggleQuakes={setShowQuakes}
         onToggleAircraft={setShowAircraft}
+        dense={dense}
+        onDense={setDense}
         replay={replay}
         coas={coas}
         follow={follow}

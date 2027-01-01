@@ -816,6 +816,26 @@ test("a map tile package loaded from the device is drawn and kept for next time"
   await expect(page.getByTestId("basemap")).not.toContainText("tile package");
 });
 
+test("the dense-picture layers draw over the map on the GPU without errors", async ({ browser }) => {
+  const url = roomUrl();
+  const page = await openPage(browser);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await signIn(page, url, "amira");
+  await expect(page.getByTestId("collab-status")).toHaveText("Live");
+  await expect(page.getByTestId("aircraft-count")).not.toHaveText("0", { timeout: 30_000 });
+
+  const layers = page.getByTestId("dense-layers");
+  await expect(page.getByTestId("map").locator("canvas")).toHaveCount(1);
+  for (const name of ["Density heatmap", "Aircraft per hexagon", "Paths, last 30 minutes"]) await layers.getByLabel(name).check();
+  // deck.gl draws on its own canvas over the map's.
+  await expect(page.getByTestId("map").locator("canvas")).toHaveCount(2, { timeout: 20_000 });
+  // A few more pictures arrive and the layers keep up.
+  await page.waitForTimeout(5_000);
+  for (const name of ["Density heatmap", "Aircraft per hexagon", "Paths, last 30 minutes"]) await layers.getByLabel(name).uncheck();
+  expect(errors).toEqual([]);
+});
+
 test("an operator can switch to Arabic, laid out right to left, and the choice is kept", async ({ browser }) => {
   const url = roomUrl();
   const page = await openPage(browser);

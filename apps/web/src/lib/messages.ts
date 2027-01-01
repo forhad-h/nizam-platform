@@ -259,6 +259,10 @@ const en = {
   "tiles.file": "Tile package file",
   "tiles.about": "A .pmtiles file adds map detail with no network; it stays on this device until you remove it.",
   "tiles.kept": "Kept on this device ({size} MB) until you remove it.",
+  "dense.title": "Dense picture",
+  "dense.heatmap": "Density heatmap",
+  "dense.hexagons": "Aircraft per hexagon",
+  "dense.paths": "Paths, last 30 minutes",
 } as const;
 export type MessageKey = keyof typeof en;
 
@@ -514,6 +518,10 @@ const ar: Partial<Record<MessageKey, string>> = {
   "tiles.file": "ملف حزمة البلاطات",
   "tiles.about": "يضيف ملف ‎.pmtiles‎ تفاصيل إلى الخريطة دون شبكة، ويبقى على هذا الجهاز إلى أن تزيله.",
   "tiles.kept": "محفوظة على هذا الجهاز ({size} ميغابايت) إلى أن تزيلها.",
+  "dense.title": "الصورة الكثيفة",
+  "dense.heatmap": "خريطة حرارية للكثافة",
+  "dense.hexagons": "الطائرات لكل سداسي",
+  "dense.paths": "المسارات، آخر 30 دقيقة",
 };
 
 const MESSAGES: Record<Locale, Partial<Record<MessageKey, string>>> = { en, ar };

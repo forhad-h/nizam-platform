@@ -16,3 +16,4 @@ Each record says what was decided, why, and what it costs, so a later change can
 | [0010](0010-signed-air-gap-bundles.md) | Air-gap transfer by signed bundles, merged under the usual rules | Accepted |
 | [0011](0011-shared-monitoring-through-the-collector.md) | Monitoring through the shared OpenTelemetry Collector | Accepted |
 | [0012](0012-records-shown-at-the-room-level.md) | What a room shares is written at the room's level | Accepted |
+| [0013](0013-deck-gl-over-maplibre-for-3d-and-dense-layers.md) | deck.gl over MapLibre for dense and 3D layers, not Cesium | Accepted |

@@ -13,6 +13,10 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@deck.gl/aggregation-layers": "^10.0.0",
+    "@deck.gl/core": "^10.0.0",
+    "@deck.gl/layers": "^10.0.0",
+    "@deck.gl/mapbox": "^10.0.0",
     "@hocuspocus/provider": "^4.11.0",
     "@nizam/core": "workspace:*",
     "bayt-al-hikma": "https://github.com/forhad-h/bayt-al-hikma/releases/download/v0.19.0/bayt-al-hikma-0.19.0.tgz",

@@ -598,7 +598,7 @@ export function Sidebar(props: SidebarProps) {
         <TilePackageControls pkg={props.tilePackage} error={props.tileError} onLoad={props.onLoadTiles} onRemove={props.onRemoveTiles} />
         <fieldset className="mt-2 space-y-0.5 text-xs" data-testid="dense-layers">
           <legend className="text-muted-foreground mb-0.5 font-medium">{t("dense.title")}</legend>
-          {(["heatmap", "hexagons", "paths"] as const).map((k) => (
+          {(["heatmap", "hexagons", "paths", "threeD"] as const).map((k) => (
             <label key={k} className="flex items-center gap-2">
               <input type="checkbox" className="accent-primary" checked={props.dense[k]} onChange={(e) => props.onDense({ ...props.dense, [k]: e.target.checked })} />
               <span>{t(`dense.${k}`)}</span>

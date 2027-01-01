@@ -30,6 +30,8 @@ export interface ApiConfig {
    * development), and the sites whose bundles it accepts.
    */
   bundles: { origin: string; keys: { publicKey: string; privateKey: string } | null; trusted: Map<string, string> };
+  /** Folder of map tile packages served to operators (Plan 13), or null. */
+  tilePackagesDir: string | null;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -88,6 +90,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     pollIntervalMs,
     quakes,
     historyHours,
+    tilePackagesDir: env.NIZAM_TILE_PACKAGES_DIR || null,
     bundles: {
       origin: env.NIZAM_SITE_NAME || "nizam-dev",
       keys: env.NIZAM_BUNDLE_PUBLIC_KEY && env.NIZAM_BUNDLE_PRIVATE_KEY ? { publicKey: env.NIZAM_BUNDLE_PUBLIC_KEY, privateKey: env.NIZAM_BUNDLE_PRIVATE_KEY } : null,

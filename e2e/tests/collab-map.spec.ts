@@ -816,6 +816,33 @@ test("a map tile package loaded from the device is drawn and kept for next time"
   await expect(page.getByTestId("basemap")).not.toContainText("tile package");
 });
 
+test("a map tile package from the site is read as the map needs it, and a copy can be kept on the device", async ({ browser }) => {
+  const url = roomUrl();
+  const page = await openPage(browser);
+  await signIn(page, url, "bilal");
+  await expect(page.getByTestId("collab-status")).toHaveText("Live");
+  const ranges: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/tiles/region.pmtiles")) ranges.push(r.headers()["range"] ?? "whole");
+  });
+
+  await page.getByRole("button", { name: "Use region.pmtiles" }).click();
+  await expect(page.getByTestId("basemap")).toHaveText("Basemap: tile package region.pmtiles");
+  await expect(page.getByText("Read from the site")).toBeVisible();
+  // Read a range at a time, not downloaded whole.
+  expect(ranges.length).toBeGreaterThan(0);
+  expect(ranges.every((r) => r.startsWith("bytes="))).toBe(true);
+  // The choice is remembered.
+  await page.reload();
+  await expect(page.getByTestId("basemap")).toHaveText("Basemap: tile package region.pmtiles", { timeout: 30_000 });
+
+  // A copy kept on the device is used from there.
+  await page.getByTestId("tiles-keep").click();
+  await expect(page.getByText(/Kept on this device/)).toBeVisible();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.getByTestId("basemap")).not.toContainText("tile package");
+});
+
 test("the dense-picture layers and the 3D view draw over the map on the GPU without errors", async ({ browser }) => {
   const url = roomUrl();
   const page = await openPage(browser);

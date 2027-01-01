@@ -2,7 +2,10 @@ import { createTestIssuer } from "@nizam/auth/testing";
 import type { Authorizer } from "@nizam/authz";
 import { createStaticAuthorizer, createUnavailableAuthorizer } from "@nizam/authz/testing";
 import { addCoa, coaDigest, dominates, isLevel, listCoas, regionOf, type Alert, type Annotation, type Anomaly, type Track } from "@nizam/core";
-import { CoaConflict, type AuditEntry, type AuditRow, type CoaDecision } from "@nizam/db";
+import { CoaConflict, type AuditCheck, type AuditEntry, type AuditRow, type CoaDecision } from "@nizam/db";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { generateSigningKeyPair } from "bayt-al-hikma/signing";
 import * as Y from "yjs";
 import { FeedPoller, SyntheticQuakeSource, SyntheticSource, TrackPoller } from "@nizam/feeds";
@@ -726,6 +729,61 @@ describe("api when what it depends on is down (failure drills)", async () => {
     // Other faults are still errors, not outages.
     up = true;
     expect((await app.inject({ url: "/api/rooms/default/coas", headers })).statusCode).toBe(200);
+  });
+});
+
+describe("map tile packages served by the site", async () => {
+  const issuer = await createTestIssuer();
+  const dir = await mkdtemp(join(tmpdir(), "nizam-tiles-"));
+  const bytes = Buffer.from(Array.from({ length: 1000 }, (_, i) => i % 251));
+  await writeFile(join(dir, "strait.pmtiles"), bytes);
+  await writeFile(join(dir, "notes.txt"), "not a package");
+  const audited: AuditEntry[] = [];
+
+  async function setup(tilePackagesDir: string | null = dir) {
+    const poller = new TrackPoller({ source: new SyntheticSource(1, 1, () => 1_000), bbox, intervalMs: 60_000 });
+    const app = await buildApi({
+      poller,
+      bbox,
+      verifier: issuer.verifier("nizam-api"),
+      authorizer: createStaticAuthorizer(),
+      tilePackagesDir,
+      audit: { record: (e) => audited.push(e), recent: async () => [], verify: async () => ({ ok: true, count: 0 }) as AuditCheck },
+    });
+    return app;
+  }
+
+  it("lists the packages to signed-in operators and serves them a range at a time", async () => {
+    const app = await setup();
+    const headers = { authorization: `Bearer ${await issuer.token()}` };
+    expect((await app.inject({ url: "/api/tiles" })).statusCode).toBe(401);
+    expect((await app.inject({ url: "/api/tiles", headers })).json()).toMatchObject({ packages: [{ name: "strait.pmtiles", size: 1000 }] });
+
+    const part = await app.inject({ url: "/api/tiles/strait.pmtiles", headers: { ...headers, range: "bytes=10-19" } });
+    expect(part.statusCode).toBe(206);
+    expect(part.headers["content-range"]).toBe("bytes 10-19/1000");
+    expect(part.rawPayload.equals(bytes.subarray(10, 20))).toBe(true);
+    const tail = await app.inject({ url: "/api/tiles/strait.pmtiles", headers: { ...headers, range: "bytes=-5" } });
+    expect(tail.rawPayload.equals(bytes.subarray(995))).toBe(true);
+    const whole = await app.inject({ url: "/api/tiles/strait.pmtiles", headers });
+    expect(whole.statusCode).toBe(200);
+    expect(whole.rawPayload.length).toBe(1000);
+    expect((await app.inject({ url: "/api/tiles/strait.pmtiles", headers: { ...headers, range: "bytes=2000-" } })).statusCode).toBe(416);
+
+    // Only package files in the folder, by name.
+    for (const name of ["notes.txt", "..%2Fsecret.pmtiles", "missing.pmtiles"]) {
+      expect((await app.inject({ url: `/api/tiles/${name}`, headers })).statusCode, name).toBe(404);
+    }
+    // Listing is audited; the tile reads that follow every pan are not.
+    expect(audited.map((e) => e.action)).toContain("GET /api/tiles");
+    expect(audited.some((e) => e.action === "GET /api/tiles/:name" && e.outcome === "allowed")).toBe(false);
+    await app.close();
+  });
+
+  it("lists none when no folder is set", async () => {
+    const app = await setup(null);
+    expect((await app.inject({ url: "/api/tiles", headers: { authorization: `Bearer ${await issuer.token()}` } })).json()).toEqual({ packages: [] });
+    await app.close();
   });
 });
 

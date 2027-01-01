@@ -92,6 +92,7 @@ const app = await buildApi({
   poller,
   bbox: config.bbox,
   corsOrigins: config.corsOrigins,
+  tilePackagesDir: config.tilePackagesDir,
   verifier,
   authorizer,
   logger: logs ? { stream: logs.stream } : true,

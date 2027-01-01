@@ -835,9 +835,11 @@ test("the dense-picture layers and the 3D view draw over the map on the GPU with
   for (const name of ["Density heatmap", "Aircraft per hexagon", "Paths, last 30 minutes"]) await layers.getByLabel(name).uncheck();
 
   // The 3D view: a geofence becomes a wall and aircraft stand at their altitude, on the same map.
-  await page.keyboard.press("g");
+  // The tool from its button: the keyboard shortcut goes to the checkbox that has focus.
+  await page.getByRole("toolbar", { name: "Drawing tools" }).getByRole("button", { name: "Area" }).click();
   for (const [x, y] of [[0.4, 0.4], [0.6, 0.4], [0.6, 0.6]] as const) await clickMap(page, x, y);
   await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
   await page.getByTestId("annotations").getByText("Untitled area").click();
   await page.getByTestId("geofence").selectOption("critical");
   await layers.getByLabel("3D view: aircraft at their altitude").check();

@@ -64,9 +64,13 @@ interface SidebarProps {
   feed: TrackFeed;
   basemap: "online" | "offline";
   /** The map tile package kept on this device (Plan 13), if any. */
-  tilePackage: { name: string; size: number } | null;
+  tilePackage: { name: string; size: number; from: "device" | "site" } | null;
   tileError: string | null;
+  sitePackages: { name: string; size: number }[];
+  tilesBusy: boolean;
   onLoadTiles: (file: File) => void;
+  onSiteTiles: (pkg: { name: string; size: number }) => void;
+  onKeepTiles: () => void;
   onRemoveTiles: () => void;
   mode: Mode;
   onMode: (mode: Mode) => void;
@@ -295,7 +299,16 @@ function RoomSwitcher({ room, rooms }: { room: RoomInfo; rooms: RoomInfo[] }) {
 }
 
 /** Load a map tile package from this device, or remove the one kept (Plan 13). */
-function TilePackageControls(props: { pkg: { name: string; size: number } | null; error: string | null; onLoad: (file: File) => void; onRemove: () => void }) {
+function TilePackageControls(props: {
+  pkg: { name: string; size: number; from: "device" | "site" } | null;
+  error: string | null;
+  site: { name: string; size: number }[];
+  busy: boolean;
+  onLoad: (file: File) => void;
+  onSite: (pkg: { name: string; size: number }) => void;
+  onKeep: () => void;
+  onRemove: () => void;
+}) {
   const { t } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -323,7 +336,26 @@ function TilePackageControls(props: { pkg: { name: string; size: number } | null
           }}
         />
       </div>
-      <p className="text-muted-foreground text-[11px]">{props.pkg ? t("tiles.kept", { size: (props.pkg.size / 1_048_576).toFixed(1) }) : t("tiles.about")}</p>
+      {props.site.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1" data-testid="site-tiles">
+          <span className="text-muted-foreground text-[11px]">{t("tiles.site")}</span>
+          {props.site
+            .filter((p) => !(props.pkg?.from === "site" && props.pkg.name === p.name))
+            .map((p) => (
+              <Button key={p.name} type="button" size="xs" variant="outline" disabled={props.busy} onClick={() => props.onSite(p)}>
+                {t("tiles.use", { name: p.name })}
+              </Button>
+            ))}
+        </div>
+      ) : null}
+      <p className="text-muted-foreground text-[11px]">
+        {props.pkg ? t(props.pkg.from === "site" ? "tiles.fromSite" : "tiles.kept", { size: (props.pkg.size / 1_048_576).toFixed(1) }) : t("tiles.about")}
+      </p>
+      {props.pkg?.from === "site" ? (
+        <Button type="button" size="xs" variant="ghost" disabled={props.busy} onClick={props.onKeep} data-testid="tiles-keep">
+          {t("tiles.keep")}
+        </Button>
+      ) : null}
       {props.error ? (
         <p role="alert" className="text-destructive text-[11px]" data-testid="tiles-error">
           {props.error}
@@ -595,7 +627,16 @@ export function Sidebar(props: SidebarProps) {
         <p className="text-muted-foreground text-xs" data-testid="basemap">
           {props.tilePackage ? t("basemap.package", { name: props.tilePackage.name }) : t(props.basemap === "online" ? "basemap.online" : "basemap.offline")}
         </p>
-        <TilePackageControls pkg={props.tilePackage} error={props.tileError} onLoad={props.onLoadTiles} onRemove={props.onRemoveTiles} />
+        <TilePackageControls
+          pkg={props.tilePackage}
+          error={props.tileError}
+          site={props.sitePackages}
+          busy={props.tilesBusy}
+          onLoad={props.onLoadTiles}
+          onSite={props.onSiteTiles}
+          onKeep={props.onKeepTiles}
+          onRemove={props.onRemoveTiles}
+        />
         <fieldset className="mt-2 space-y-0.5 text-xs" data-testid="dense-layers">
           <legend className="text-muted-foreground mb-0.5 font-medium">{t("dense.title")}</legend>
           {(["heatmap", "hexagons", "paths", "threeD"] as const).map((k) => (

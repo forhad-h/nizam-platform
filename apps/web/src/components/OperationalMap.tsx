@@ -324,7 +324,7 @@ function MapView({
   const [styleVersion, setStyleVersion] = useState(0);
   const [basemap, setBasemap] = useState<"online" | "offline">(mapStyle() === OFFLINE_STYLE ? "offline" : "online");
   // A map tile package kept on this device (Plan 13), drawn over the bundled basemap.
-  const tiles = useTilePackage();
+  const tiles = useTilePackage(auth.getAccessToken);
   const shownPackage = useRef<string | null>(null);
   const [mode, setMode] = useState<Mode>("select");
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -768,9 +768,13 @@ function MapView({
         collab={collab}
         feed={feed}
         basemap={basemap}
-        tilePackage={tiles.pkg ? { name: tiles.pkg.name, size: tiles.pkg.size } : null}
+        tilePackage={tiles.pkg ? { name: tiles.pkg.name, size: tiles.pkg.size, from: tiles.pkg.from } : null}
         tileError={tiles.error}
+        sitePackages={tiles.site}
+        tilesBusy={tiles.busy}
         onLoadTiles={(f) => void tiles.load(f)}
+        onSiteTiles={(p) => void tiles.useSitePackage(p)}
+        onKeepTiles={() => void tiles.keepOnDevice()}
         onRemoveTiles={() => void tiles.remove()}
         mode={mode}
         onMode={changeMode}

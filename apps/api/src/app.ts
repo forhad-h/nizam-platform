@@ -44,6 +44,7 @@ import type { FeedPoller, TrackPoller } from "@nizam/feeds";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { AlertSource, RawAlert } from "./geofences";
 import { instrumentApi, openStreams } from "./telemetry";
+import { registerTilePackages } from "./tiles";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -144,6 +145,8 @@ export interface BuildApiOptions {
     verify(): Promise<AuditCheck>;
   };
   corsOrigins?: string[];
+  /** Folder of map tile packages (.pmtiles) served to signed-in operators (Plan 13), or none. */
+  tilePackagesDir?: string | null;
   /** Fastify's logger: on, off, or writing to a stream (e.g. stdout and the shared monitoring setup). */
   logger?: boolean | { stream: NodeJS.WritableStream };
   /** Comment line sent to keep idle SSE connections open through proxies. */
@@ -162,7 +165,7 @@ export const MAX_BUNDLE_HOURS = 6;
 export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger: opts.logger ?? false });
   // The bundle route names its file (with its marking) in content-disposition, which the web app reads.
-  await app.register(cors, { origin: opts.corsOrigins ?? ["http://localhost:3000"], exposedHeaders: ["content-disposition"] });
+  await app.register(cors, { origin: opts.corsOrigins ?? ["http://localhost:3000"], exposedHeaders: ["content-disposition", "content-range", "content-length", "etag", "accept-ranges"] });
 
   /** What of the picture this operator may view: slices, and labels within them. */
   const viewFor = async (user: Identity) => new TrackView(await opts.authorizer.trackSlices(user, ALL_LABELLED_TRACK_SLICES));
@@ -248,6 +251,8 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
 
   // Every request is audited once answered: who, what, on which resource, and whether it was allowed.
   const STREAM_ROUTE = "/api/tracks/stream";
+  // Tile reads come by the hundred as the map moves; listing the packages is audited, reading one isn't.
+  const TILE_ROUTE = "/api/tiles/:name";
   const resourceOf = (params: unknown, path: string) => {
     const p = (params ?? {}) as Record<string, string>;
     if (p.source && p.id) return `${p.source}:${p.id}`;
@@ -256,7 +261,7 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
   if (opts.audit) {
     const audit = opts.audit;
     app.addHook("onResponse", async (request, reply) => {
-      if (!request.url.startsWith("/api/") || request.method === "OPTIONS" || request.routeOptions.url === STREAM_ROUTE) return;
+      if (!request.url.startsWith("/api/") || request.method === "OPTIONS" || request.routeOptions.url === STREAM_ROUTE || request.routeOptions.url === TILE_ROUTE) return;
       const status = reply.statusCode;
       const path = request.url.split("?")[0]!;
       audit.record({
@@ -303,6 +308,8 @@ export async function buildApi(opts: BuildApiOptions): Promise<FastifyInstance> 
   });
 
   app.get("/api/config", async () => ({ bbox: opts.bbox, source: opts.poller.status.source }));
+
+  registerTilePackages(app, opts.tilePackagesDir ?? null);
 
   /** The known rooms this operator may open, with what they may do in each. */
   app.get("/api/rooms", async (request): Promise<{ rooms: RoomEntry[] }> => {

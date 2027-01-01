@@ -1,4 +1,14 @@
 import { defineConfig, devices } from "@playwright/test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { solidPng, writePmtiles } from "../apps/web/src/lib/testing/pmtiles-writer";
+
+// A map tile package the site serves to every operator.
+const tilesDir = join(tmpdir(), "nizam-e2e-tiles");
+mkdirSync(tilesDir, { recursive: true });
+const siteTile = solidPng([80, 40, 24]);
+writeFileSync(join(tilesDir, "region.pmtiles"), writePmtiles([{ z: 0, x: 0, y: 0, data: siteTile }, { z: 1, x: 1, y: 0, data: siteTile }], { bounds: [119, 22, 122, 26] }));
 
 /**
  * Starts collab, api (synthetic aircraft) and the production web build, then
@@ -50,7 +60,7 @@ export default defineConfig({
       reuseExistingServer: reuse,
       cwd: "..",
       // Synthetic aircraft and earthquakes; history recorded in the test database.
-      env: { TRACK_SOURCE: "synthetic", QUAKE_SOURCE: "synthetic", TRACK_POLL_INTERVAL_MS: "2000", SYNTHETIC_ANOMALIES: "1" },
+      env: { TRACK_SOURCE: "synthetic", QUAKE_SOURCE: "synthetic", TRACK_POLL_INTERVAL_MS: "2000", SYNTHETIC_ANOMALIES: "1", NIZAM_TILE_PACKAGES_DIR: tilesDir },
     },
     {
       command: "pnpm --filter @nizam/web start",
